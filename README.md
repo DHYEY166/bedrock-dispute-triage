@@ -1,0 +1,203 @@
+# bedrock-dispute-triage
+
+Ergo decides. People supervise in Amazon Quick.
+
+A model reads each case in a queue and a written policy. It picks an outcome and explains why. Then you measure how often it was right, and a team reviews the doubtful cases in Amazon Quick.
+
+The worked example is payment disputes. The pattern is general. You need three things: a **policy** (written rules), a **queue** (cases), and a **measurement** (labels and a score). Swap the policy and the data, and the same code works for claims, refunds, support tickets or access requests. See [Use it for something else](#use-it-for-something-else).
+
+All data here is synthetic. The bank and the policy are made up. This is a demo, not financial or legal guidance.
+
+## What it does
+
+1. **Triage.** Amazon Ergo on Amazon Bedrock reads each case and the policy. It returns JSON: a decision, a confidence, the policy clause, a short reason, and missing info.
+2. **Validate.** The JSON is checked against a schema. If it is invalid, the tool asks once for a fix. The retry counts in tokens and cost.
+3. **Log.** Tokens, list-price cost and latency are recorded for every case.
+4. **Evaluate.** A Markdown report shows accuracy, a per-class table, a confusion matrix, JSON validity and cost.
+5. **Export for Amazon Quick.** Results, a review queue and Quick Sight manifests are written to local files, or to S3.
+6. **Supervise in Quick.** A dashboard shows accuracy, cost and routing. A Space and chat agent grounded in the policy and the results explain each decision. A person works through the review queue.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    P[policy.md] --> T
+    C[cases CSV with labels] --> T
+    T[dispute-triage CLI] -->|Converse API| E[Amazon Ergo on Bedrock<br/>us.amazon.ergo-1.0]
+    E --> T
+    T --> V{valid JSON?}
+    V -->|no, one retry| E
+    T --> R[results.csv]
+    R --> EV[eval report<br/>accuracy, confusion, cost]
+    R --> X[Quick export<br/>results, review_queue,<br/>manifests, policy]
+    X -->|--s3-bucket| S3[(Amazon S3)]
+    S3 --> QS[Quick Sight dataset<br/>and dashboard]
+    X -.->|upload by hand| SP
+    S3 -.-> SP[Quick Space<br/>policy + results + queue]
+    QS --> SP
+    SP --> AG[Quick chat agent<br/>explains each decision]
+    AG --> H((Human reviewer))
+    QS --> H
+```
+
+Solid arrows are automatic. Dotted arrows are manual or optional. The dashboard and the S3 link need an Amazon Quick Enterprise account. A Free or Plus account can use the Space and the agent with uploaded files. See [docs/quick-setup.md](docs/quick-setup.md).
+
+## Quick start (no AWS needed)
+
+Python 3.10 or later.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+python -m pytest -q
+dispute-triage run --mock
+```
+
+`--mock` makes no AWS calls. A small rule script stands in for the model. It only proves the plumbing works. Mock results are not model results.
+
+## Run it live
+
+Complete [docs/aws-setup.md](docs/aws-setup.md) first. It covers Bedrock access, the IAM policy, and CLI credentials. Then:
+
+```bash
+dispute-triage run --limit 3     # cheap smoke test
+dispute-triage run               # all 40 cases
+```
+
+Defaults: Region `us-east-1`, model ID `us.amazon.ergo-1.0`, max tokens 8192.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `dispute-triage triage` | Decide each case. Write `out/results.csv` and the Quick export |
+| `dispute-triage eval` | Score a results CSV. Write `out/eval_report.md` |
+| `dispute-triage run` | Triage, then eval |
+| `dispute-triage generate-data` | Rewrite the synthetic cases and labels |
+
+Useful flags for `triage` and `run`:
+
+| Flag | Meaning |
+| --- | --- |
+| `--mock` | No AWS calls |
+| `--limit N`, `--only D-1001,D-1002` | Run a subset |
+| `--region`, `--model-id`, `--max-tokens` | Override the defaults. Environment variables `DISPUTE_TRIAGE_REGION`, `DISPUTE_TRIAGE_MODEL_ID` and `DISPUTE_TRIAGE_MAX_TOKENS` also work. Flags win |
+| `--workers N` | Parallel requests (default 1) |
+| `--review-threshold 0.7` | Confidence below this goes to the review queue |
+| `--export-dir` | Where the Quick export is written (default `out/export`) |
+| `--s3-bucket B --s3-prefix P` | Also upload the export to S3. Not allowed with `--mock` |
+| `--decisions a,b,c`, `--system "..."` | Use another set of outcomes or role text |
+| `--input`, `--policy`, `--output`, `--report` | File paths |
+
+Two profiles are supported out of the box for cost: `us.amazon.ergo-1.0` and `global.amazon.ergo-1.0`. For any other model ID the cost column is blank.
+
+## Output files
+
+`out/results.csv` has the case columns, then the model output (decision, confidence, policy clause, reason, missing info), then checks and metrics (valid JSON, repaired, attempts, tokens, cost, latency, error, backend, model ID), then the label. The label is never sent to the model.
+
+`out/eval_report.md` has the summary, decision mix, per-class table, confusion matrix and the mismatches. A row with invalid output counts as wrong.
+
+### Export for Amazon Quick
+
+`out/export/` (and the same keys in S3 under the prefix `dispute-triage/`):
+
+```text
+results/run_id=<RUN_ID>/results.csv
+review_queue/run_id=<RUN_ID>/review_queue.csv
+summaries/run_id=<RUN_ID>/run_summary.json
+manifests/results_manifest.json
+manifests/review_queue_manifest.json
+policy/policy.md
+```
+
+Each folder holds one kind of CSV with the same columns in every run, because a Quick Sight manifest needs that. The files are UTF-8 CSV without a byte order mark. The export columns are listed in [docs/quick-setup.md](docs/quick-setup.md). The review queue holds cases with confidence below the threshold or with invalid output. If nothing is flagged, no queue file is written.
+
+## Sample output (MOCK, not Ergo)
+
+This is from `dispute-triage run --mock`. The full files are in [examples/mock_run](examples/mock_run). Tokens and cost are zero because no model was called.
+
+```text
+accuracy: 22/40 = 55%
+review queue: 16 of 40 cases
+```
+
+The 55% is the score of the crude mock rules against the synthetic labels. It says nothing about Ergo. Run it live and read your own report.
+
+## IAM permissions
+
+The IAM user or role that runs the tool needs `bedrock:InvokeModel` (the Converse API uses it) on:
+
+- the inference profile ARN: `arn:aws:bedrock:us-east-1:ACCOUNT_ID:inference-profile/us.amazon.ergo-1.0`
+- the foundation model ARN in each Region the profile routes to: `arn:aws:bedrock:us-east-1::foundation-model/amazon.ergo-1.0` and `arn:aws:bedrock:us-east-2::foundation-model/amazon.ergo-1.0`
+
+From us-east-1, the US profile routes to us-east-2. For the S3 export it also needs `s3:PutObject` on `arn:aws:s3:::BUCKET/dispute-triage/*`. The full policy JSON, with the global profile, is in [docs/aws-setup.md](docs/aws-setup.md).
+
+## Cost
+
+Ergo list prices per 1M tokens (Standard tier, from the [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)):
+
+| Profile | Input | Output |
+| --- | --- | --- |
+| `us.amazon.ergo-1.0` | 1.10 USD | 3.30 USD |
+| `global.amazon.ergo-1.0` | 1.00 USD | 3.00 USD |
+
+The tool prints the cost of every run in the report. It is a list price estimate from the token counts that Bedrock returns. Check Cost Explorer or your bill for the real number. I have not measured a live run for this repo yet, so this README has no live cost figure.
+
+## Limits
+
+- The data and the policy are synthetic. Real dispute rules come from card networks and your bank, and real customer data needs real controls. Keep a person in the loop for anything that moves money.
+- Labels come from a rule checker (`src/dispute_triage/labels.py`). The score is only as good as that checker. Read some rows before you trust a number.
+- The model reads the policy and decides. It does not run the checker. Two rules can overlap, and the checker picks a fixed order that the policy text does not state. Some mismatches are the policy being unclear, not the model being wrong.
+- Ergo has no in-Region option. Requests from us-east-1 can be served in us-east-2.
+- Output is checked and repaired once. After that, a case falls back to `human_review` and is flagged as invalid.
+- Amazon Quick: dashboards and direct S3 access need an Enterprise account. The Free and Plus path uses file uploads. The Space is a copy of the files you uploaded.
+- Reviewer decisions are not written back anywhere.
+- The mock mode only knows the five dispute decisions.
+
+## Use it for something else
+
+1. Replace `data/policy.md` with your rules. Give each rule a short id, such as `R1`.
+2. Replace `data/disputes.csv` with your cases. Keep a `dispute_id` column as the case id. An optional `label` column enables scoring. Every other column is shown to the model and copied to the export.
+3. If your outcomes differ, pass them with `--decisions`. For a different role, pass `--system`. Example:
+
+```bash
+dispute-triage run --input data/refunds.csv --policy data/refund_policy.md \
+  --decisions approve,ask_for_receipt,send_to_person \
+  --system "You triage refund requests at a shop. Follow the policy exactly. Reply with ONE JSON object and nothing else."
+```
+
+The same pipeline then gives you the report, the review queue and the Quick export.
+
+## Repo layout
+
+```text
+src/dispute_triage/
+  cli.py        commands and flags
+  triage.py     prompt, call, validate, one repair retry
+  backends.py   Bedrock (Converse API) and the offline mock
+  schema.py     output schema and validator
+  evaluate.py   metrics and the Markdown report
+  export.py     Quick export, review queue, manifests, S3 upload
+  pricing.py    list prices
+  config.py     defaults and environment variables
+  datagen.py    synthetic cases    labels.py  rule-based labels
+data/           policy.md and disputes.csv (synthetic, 40 labeled rows)
+docs/           aws-setup.md, quick-setup.md, quick-prompts.md
+examples/       a mock run
+tests/          pytest, with a mocked Bedrock client
+```
+
+## Troubleshooting
+
+| Message | What to check |
+| --- | --- |
+| `AccessDeniedException` | The IAM policy. Both Regions' foundation model ARNs and the inference profile ARN must be listed |
+| `ResourceNotFoundException` or `ValidationException` | `--model-id` and `--region`. Ergo is only callable through `us.amazon.ergo-1.0` or `global.amazon.ergo-1.0` |
+| `No AWS credentials found` | Run `aws login`, or set credentials another way |
+| `ExpiredTokenException` | Run `aws login` again |
+| `S3 upload failed` | The bucket name, its Region, and `s3:PutObject` on the prefix |
+
+## License
+
+MIT. See [LICENSE](LICENSE).

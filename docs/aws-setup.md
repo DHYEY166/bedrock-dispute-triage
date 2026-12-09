@@ -1,0 +1,169 @@
+# AWS setup checklist
+
+Do these steps once, in order, before a live run. Each step was checked against the AWS docs. Links are at the end.
+
+Replace three placeholders everywhere they appear:
+
+- `ACCOUNT_ID` is your 12 digit AWS account ID.
+- `BUCKET` is the S3 bucket for the Amazon Quick export (step 8).
+- `dhyeydesai` is the IAM user name in the examples. Use your own if it differs.
+
+## 1. Sign in and find your account ID
+
+1. Sign in to the AWS Management Console as the IAM user.
+2. Open the account menu in the top right corner. Your account ID is shown there.
+3. Or run this after step 5: `aws sts get-caller-identity --query Account --output text`
+
+## 2. Confirm Amazon Ergo is available to you (no access request)
+
+Amazon Bedrock no longer has a Model access page. Serverless models are available in each Region automatically, and access is controlled with IAM instead. You do not request access to Amazon Ergo.
+
+To check it in the console:
+
+1. Open the Amazon Bedrock console in us-east-1 (N. Virginia).
+2. In the navigation pane, under **Test**, choose **Chat / Text playground**.
+3. Choose **Select model**, then pick Amazon Ergo-1.0 and send a short message.
+
+If it answers, the model works for your account.
+
+About us-east-2: Ergo has no in-Region option. When you call `us.amazon.ergo-1.0` from us-east-1, Bedrock routes the request to us-east-2 (Ohio). The model card shows this routing. The docs describe no separate enablement step for us-east-2. The one thing you need there is permission in your IAM policy (step 3), because the policy must name the model ARN in every Region the profile uses.
+
+## 3. Create the IAM policy and attach it to your user
+
+Create a customer managed policy with this JSON. It allows only what this repo uses.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "InvokeErgoThroughInferenceProfiles",
+      "Effect": "Allow",
+      "Action": ["bedrock:InvokeModel"],
+      "Resource": [
+        "arn:aws:bedrock:us-east-1:ACCOUNT_ID:inference-profile/us.amazon.ergo-1.0",
+        "arn:aws:bedrock:us-east-1:ACCOUNT_ID:inference-profile/global.amazon.ergo-1.0"
+      ]
+    },
+    {
+      "Sid": "InvokeErgoFoundationModel",
+      "Effect": "Allow",
+      "Action": ["bedrock:InvokeModel"],
+      "Resource": [
+        "arn:aws:bedrock:us-east-1::foundation-model/amazon.ergo-1.0",
+        "arn:aws:bedrock:us-east-2::foundation-model/amazon.ergo-1.0",
+        "arn:aws:bedrock:::foundation-model/amazon.ergo-1.0"
+      ]
+    },
+    {
+      "Sid": "OptionalInspectInferenceProfiles",
+      "Effect": "Allow",
+      "Action": ["bedrock:GetInferenceProfile", "bedrock:ListInferenceProfiles"],
+      "Resource": "arn:aws:bedrock:*:ACCOUNT_ID:inference-profile/*"
+    },
+    {
+      "Sid": "ExportToS3",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject"],
+      "Resource": "arn:aws:s3:::BUCKET/dispute-triage/*"
+    },
+    {
+      "Sid": "OptionalListBucket",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": "arn:aws:s3:::BUCKET"
+    }
+  ]
+}
+```
+
+Notes on this policy:
+
+- The Converse API needs the `bedrock:InvokeModel` action. Streaming is not used here, so `InvokeModelWithResponseStream` is not needed.
+- When a policy names a cross-Region inference profile, it must also name the foundation model in each Region the profile can route to. That is why both us-east-1 and us-east-2 are listed.
+- The Region-less ARN (`arn:aws:bedrock:::foundation-model/amazon.ergo-1.0`) is only needed for the global profile. Delete it and the global profile line if you only use `us.amazon.ergo-1.0`.
+- The S3 statements are only needed for the Amazon Quick export. Delete them if you skip it.
+
+Create and attach it:
+
+1. Open the IAM console and choose **Policies**, then **Create policy**, then the **JSON** option.
+2. Paste the JSON above with your values filled in, choose **Next**, name it (for example `dispute-triage-access`), and choose **Create policy**.
+3. Choose **Users**, then your user name.
+4. On the **Permissions** tab, choose **Add permissions**, then **Attach policies directly**.
+5. Select the policy you just created, choose **Next**, then **Add permissions**.
+
+## 4. Allow console sign-in for the CLI (only if you use `aws login`)
+
+`aws login` needs the `SignInLocalDevelopmentAccess` managed policy on the identity. Attach it to your user the same way as in step 3 (**Attach policies directly**). If you sign in as the root user, no extra permission is needed, but an IAM user is the safer choice for daily work.
+
+## 5. Get CLI credentials
+
+Option A: your own computer.
+
+1. Install AWS CLI version 2.32.0 or later. `aws login` is not available in older versions.
+2. Run `aws login`. A browser opens. Pick your console session or sign in.
+3. When asked for a Region, enter `us-east-1`.
+4. Check it worked: `aws sts get-caller-identity`
+
+The CLI refreshes the credentials for up to 12 hours. After that, run `aws login` again. If the machine has no browser, use `aws login --remote`.
+
+Option B: AWS CloudShell.
+
+1. In the console, choose the CloudShell icon in the top navigation bar.
+2. The credentials you used to sign in are available in the shell. The AWS CLI is preinstalled.
+3. Check `python3 --version` and `git --version` before you continue. This repo needs Python 3.10 or later.
+
+## 6. Install this repo
+
+```bash
+git clone https://github.com/DHYEY166/bedrock-dispute-triage.git
+cd bedrock-dispute-triage
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+python -m pytest -q
+dispute-triage run --mock
+```
+
+The repo is private until you make it public. Clone it while signed in to GitHub as the owner.
+
+## 7. Cheap smoke test
+
+```bash
+dispute-triage run --limit 3
+```
+
+This sends 3 cases to Ergo and writes `out/results.csv`, `out/eval_report.md` and the Quick export under `out/export`. Open `out/eval_report.md` and check that the backend says `bedrock` and the tokens and cost are not zero.
+
+How much can it cost? Each call is capped at 8192 output tokens. At the US profile price of 3.30 USD per 1M output tokens, one call cannot exceed about 0.027 USD of output, plus a small input cost. Three cases with one repair retry each is at most 6 calls. So the smoke test has a hard ceiling of roughly 0.17 USD, and it should be far below that. Check your real number in the report.
+
+If you see an error, use the table in the README.
+
+## 8. Full run, with the S3 export for Amazon Quick
+
+Skip this step if you only want local files.
+
+1. Create a private bucket in us-east-1. Use the console, or: `aws s3 mb s3://BUCKET --region us-east-1`
+2. Make sure the policy from step 3 names this bucket.
+3. Run the full set (40 cases):
+
+```bash
+dispute-triage run --s3-bucket BUCKET
+```
+
+The files land under `s3://BUCKET/dispute-triage/`. The layout is described in the README. Then follow [quick-setup.md](quick-setup.md).
+
+## 9. Clean up
+
+- Delete test files in the bucket you no longer need.
+- Run `aws logout` when you finish.
+
+## Sources
+
+- Simplified Bedrock model access: https://aws.amazon.com/blogs/security/simplified-amazon-bedrock-model-access/
+- Amazon Ergo-1.0 model card (profiles, routing, prices): https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html
+- Prerequisites for inference profiles (policy shape, Regions): https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-prereq.html
+- InvokeModel API (Converse uses the same permission): https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html
+- Login for AWS local development: https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html
+- Change permissions for an IAM user: https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_change-permissions.html
+- What is AWS CloudShell: https://docs.aws.amazon.com/cloudshell/latest/userguide/welcome.html
