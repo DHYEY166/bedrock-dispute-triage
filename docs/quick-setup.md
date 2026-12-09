@@ -91,25 +91,35 @@ You use the Quick desktop app on your own computer. You want Quick to read the t
    }
    ```
 
-3. In the Quick desktop app, go to **Customize**, then the **Connectors** tab. Choose **Create**, then **Local connector**. A dialog opens with three connection types: **Local**, **Import** and **Remote**.
+3. In the Quick desktop app, go to **Customize**, then the **Connectors** tab. Choose **Create**. The **Add MCP** dialog opens with three connection type tabs: **Local**, **Import** and **Remote**. The Remote tab is for hosted servers and is not used here.
 
-4. Add the server in one of two ways.
+4. Add the server. Pick one way, in this order.
 
-   - **Import**: choose **Import**. In **Config file path**, enter the absolute path of `out/quick-mcp-config.json`. Quick scans the file and finds the `dispute-triage` server.
-   - **Local**: choose **Local** and fill in the fields from the JSON:
+   - **Main path: Local, then Paste JSON.** Choose the **Local** tab and click **Paste JSON**. Paste the config (quick-connect already copied it to your clipboard). Check that **Name** is `dispute-triage`. Set **Timeout (seconds)** to **60**, because the server loads chart libraries when it starts and can be slow the first time. Click **Test connection**, then **Add MCP**.
+   - **Alternative: Import.** Choose the **Import** tab. In **Config file path**, enter the absolute path of `out/quick-mcp-config.json`.
+   - **Last resort: Local fields by hand.** Choose **Local** and fill in the fields from the JSON:
      - **Name**: `dispute-triage`
      - **Command**: the `command` value (the Python in your virtual environment)
      - **Arguments**: `-m dispute_triage.mcp_server`
-     - **Environment variables**: choose **+ Add variable** and add the three `DISPUTE_TRIAGE_*` variables with their values
-     - **Timeout (seconds)**: leave the default (30), or raise it if the server is slow to start
+     - **Environment variables**: choose **+ Add variable** and add each variable from the JSON with its value
+     - **Timeout (seconds)**: 60
 
-   The docs describe Import as loading a configuration file by its path. They do not describe a box where you paste JSON, so use the saved file.
+### Live runs from Quick and your AWS profile
 
-5. Save the connector.
+For live runs (`run_triage` with `mock=false`) the MCP server needs your AWS credentials. Quick starts the server on its own, so the server does not see the `export AWS_PROFILE=...` you typed in a terminal. Put the profile name in the config:
+
+```bash
+export AWS_PROFILE=cb-builder
+dispute-triage quick-connect --write out/quick-mcp-config.json
+```
+
+If `AWS_PROFILE`, `AWS_REGION` or `AWS_DEFAULT_REGION` is set in your shell, quick-connect copies it into the `env` block of the config. You can also pass `--profile cb-builder`. Only the profile name and Region name are copied, never keys or tokens. After you change the config, add the connector again in Quick (Paste JSON).
+
+The `aws login` session of a profile lasts up to 12 hours. If Quick live runs fail with credential errors, rerun `aws login --profile cb-builder` in a terminal.
 
 ### The tools
 
-The server gives Quick seven tools:
+The server gives Quick these tools:
 
 | Tool | What it does |
 | --- | --- |
@@ -120,6 +130,10 @@ The server gives Quick seven tools:
 | `explain_case` | The case, the model decision, and the policy rules that matched, in rule order |
 | `get_policy` | The full policy text, including the rule order |
 | `run_triage` | Starts a new run. `limit` (default 3, capped at 50). `mock` is true by default. `mock=false` calls Ergo and costs money |
+| `get_tool_trace` | The lookup tools the model called for each case, with their input and result. Optional `case_id` and `run_id` |
+| `get_transaction` | One synthetic transaction by id, for example T-1001 |
+| `get_dispute_history` | A customer's earlier synthetic disputes and outcomes over 12 months, for example C-123 |
+| `get_merchant_profile` | One synthetic merchant profile by id, for example M-001 |
 
 All tools only read, except `run_triage`, which writes a new run.
 

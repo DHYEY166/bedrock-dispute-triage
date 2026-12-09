@@ -1,0 +1,13 @@
+merchant_id,merchant,category,chargeback_rate_pct,risk_level,refund_policy
+M-001,CloudNotes Pro,subscription,0.3,low,Refund within 7 days.
+M-002,FitPulse App,subscription,2.1,high,No refund after the trial ends.
+M-003,FreshCart,grocery,0.2,low,Refund or replacement for missing items.
+M-004,GadgetBarn,electronics,1.8,high,"Refund within 14 days, opened items excluded."
+M-005,GreenBasket,grocery,0.3,low,Refund or replacement for missing items.
+M-006,HomeGlow Cleaning,services,0.4,low,Refund if cancelled 24 hours before.
+M-007,PixelHub,electronics,0.7,medium,Refund within 30 days.
+M-008,QuickFix Repairs,services,1.6,high,Refund only if the repair was not done.
+M-009,RoadRunner Rentals,travel,0.5,low,Refund within 48 hours of booking.
+M-010,SkyLoom Air,travel,0.9,medium,Refund depends on the fare rules.
+M-011,StayNest,travel,1.2,medium,Refund per the listing cancellation policy.
+M-012,VoltMart,electronics,0.4,low,Refund within 30 days if unused.

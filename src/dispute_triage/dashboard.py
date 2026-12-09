@@ -52,6 +52,7 @@ class Run:
     rows: List[Dict[str, str]]
     threshold: float = DEFAULT_REVIEW_THRESHOLD
     metrics: Dict[str, Any] = field(default_factory=dict)
+    path: str = ""  # folder of this run, for example .../results/run_id=...
 
     @property
     def is_mock(self) -> bool:
@@ -91,7 +92,7 @@ def load_runs(base: str) -> List[Run]:
             with open(summary, encoding="utf-8") as f:
                 threshold = float(json.load(f).get("review_threshold", threshold))
         ts = rows[0].get("run_timestamp", "") if rows else ""
-        runs.append(Run(run_id, ts, rows, threshold))
+        runs.append(Run(run_id, ts, rows, threshold, path=os.path.join(results_dir, name)))
     runs.sort(key=lambda r: (r.timestamp, r.run_id))
     for r in runs:
         r.metrics = run_metrics(r)
@@ -295,6 +296,37 @@ def build_figures(runs: Sequence[Run], run: Run) -> Dict[str, Any]:
     else:
         _no_data(fig, "No confidence values in this run")
     figs["confidence_histogram"] = _base_layout(fig, "Confidence")
+
+    # Tool usage: tool calls per case, and how many cases used each lookup tool
+    agent_rows = [r for r in run.rows if str(r.get("tools_mode", "")) == "agent"]
+    fig = go.Figure()
+    if agent_rows:
+        ids = [str(r.get("dispute_id", "")) for r in agent_rows]
+        calls = [int(_num(r.get("tool_calls")) or 0) for r in agent_rows]
+        fig.add_bar(x=ids, y=calls, marker_color="#0891b2", name="tool calls",
+                    hovertemplate="%{x}<br>%{y} tool calls<extra></extra>")
+        fig.update_yaxes(title="lookup tool calls", rangemode="tozero", dtick=1)
+        fig.update_xaxes(title="case", tickangle=-60)
+    else:
+        _no_data(fig, "Single-shot run (--no-tools): the model called no lookup tools")
+    figs["tool_calls_per_case"] = _base_layout(fig, "Tool calls per case")
+
+    fig = go.Figure()
+    freq: Dict[str, int] = {}
+    for r in agent_rows:
+        for t in str(r.get("tools_used", "")).split(";"):
+            t = t.strip()
+            if t:
+                freq[t] = freq.get(t, 0) + 1
+    if freq:
+        names = sorted(freq, key=lambda k: (-freq[k], k))
+        fig.add_bar(x=names, y=[freq[k] for k in names], marker_color="#0891b2",
+                    text=[str(freq[k]) for k in names], textposition="outside",
+                    hovertemplate="%{x}<br>%{y} cases<extra></extra>")
+        fig.update_yaxes(title="cases that used the tool", rangemode="tozero")
+    else:
+        _no_data(fig, "Single-shot run (--no-tools): the model called no lookup tools")
+    figs["tools_used_frequency"] = _base_layout(fig, "Tools used")
 
     # Run-over-run trend
     if len(runs) >= 2:
@@ -603,6 +635,10 @@ def render_html(runs: Sequence[Run], run: Run, figs: Mapping[str, Any], plotly_j
     for key in ("accuracy_by_decision", "confusion_matrix", "routing_mix", "confidence_histogram"):
         parts.append(f'<div class="card">{_chart_div(figs[key], "chart-" + key)}</div>')
     parts.append("</div>")
+    parts.append('<h2 class="sec">Tool usage</h2><div class="grid">')
+    for key in ("tool_calls_per_case", "tools_used_frequency"):
+        parts.append(f'<div class="card">{_chart_div(figs[key], "chart-" + key)}</div>')
+    parts.append("</div>")
     parts.append('<h2 class="sec">Cost and latency</h2><div class="grid">')
     for key in ("cost_distribution", "latency_distribution"):
         parts.append(f'<div class="card">{_chart_div(figs[key], "chart-" + key)}</div>')
@@ -628,7 +664,8 @@ def render_html(runs: Sequence[Run], run: Run, figs: Mapping[str, Any], plotly_j
 
 
 PNG_NAMES = ["accuracy_by_decision", "confusion_matrix", "routing_mix", "cost_distribution",
-             "latency_distribution", "confidence_histogram", "run_trend", "run_cost_trend"]
+             "latency_distribution", "confidence_histogram", "tool_calls_per_case",
+             "tools_used_frequency", "run_trend", "run_cost_trend"]
 
 
 def generate_dashboard(

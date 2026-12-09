@@ -1,0 +1,41 @@
+transaction_id,dispute_id,merchant_id,merchant,mcc,mcc_name,amount_usd,transaction_date,days_since_transaction,auth_method,three_ds_authenticated,chip_used,device_country,ip_country,delivery_confirmed,merchant_evidence
+T-1001,D-1001,M-011,StayNest,4722,Travel agencies and tour operators,19.99,2026-11-19,12,3-D Secure,True,no,US,US,True,none provided
+T-1002,D-1002,M-008,QuickFix Repairs,7699,Repair shops and related services,19.99,2026-11-19,12,3-D Secure,True,no,US,US,False,refund already issued by merchant
+T-1003,D-1003,M-007,PixelHub,5732,Electronics stores,480.0,2026-11-26,5,chip and PIN,False,yes,VN,VN,False,none provided
+T-1004,D-1004,M-008,QuickFix Repairs,7699,Repair shops and related services,2300.0,2026-08-28,95,chip and PIN,False,yes,US,US,False,signed delivery proof attached
+T-1005,D-1005,M-002,FitPulse App,5815,"Digital goods: media, books, movies, music",59.0,2026-07-19,135,manual entry,False,no,US,US,False,customer agreed to terms at checkout
+T-1006,D-1006,M-007,PixelHub,5732,Electronics stores,2300.0,2026-10-29,33,manual entry,False,no,RO,RO,False,none provided
+T-1007,D-1007,M-008,QuickFix Repairs,7699,Repair shops and related services,2300.0,2026-10-29,33,3-D Secure,True,no,US,US,True,refund already issued by merchant
+T-1008,D-1008,M-005,GreenBasket,5411,Grocery stores and supermarkets,245.0,2026-10-15,47,3-D Secure,True,no,US,CA,True,signed delivery proof attached
+T-1009,D-1009,M-007,PixelHub,5732,Electronics stores,120.0,2026-07-19,135,card on file,False,no,VN,VN,False,customer agreed to terms at checkout
+T-1010,D-1010,M-001,CloudNotes Pro,5815,"Digital goods: media, books, movies, music",42.5,2026-11-19,12,3-D Secure,True,no,US,US,True,refund already issued by merchant
+T-1011,D-1011,M-011,StayNest,4722,Travel agencies and tour operators,480.0,2026-11-26,5,3-D Secure,True,no,US,US,True,none provided
+T-1012,D-1012,M-001,CloudNotes Pro,5815,"Digital goods: media, books, movies, music",245.0,2026-08-05,118,3-D Secure,True,no,US,US,True,refund already issued by merchant
+T-1013,D-1013,M-002,FitPulse App,5815,"Digital goods: media, books, movies, music",42.5,2026-11-26,5,3-D Secure,True,no,US,US,True,customer agreed to terms at checkout
+T-1014,D-1014,M-001,CloudNotes Pro,5815,"Digital goods: media, books, movies, music",480.0,2026-09-22,70,3-D Secure,True,no,US,US,True,refund already issued by merchant
+T-1015,D-1015,M-008,QuickFix Repairs,7699,Repair shops and related services,899.0,2026-11-26,5,card on file,False,no,NG,NG,False,customer agreed to terms at checkout
+T-1016,D-1016,M-005,GreenBasket,5411,Grocery stores and supermarkets,899.0,2026-11-19,12,manual entry,False,no,US,US,False,refund already issued by merchant
+T-1017,D-1017,M-011,StayNest,4722,Travel agencies and tour operators,1450.0,2026-10-15,47,3-D Secure,True,no,US,US,True,refund already issued by merchant
+T-1018,D-1018,M-010,SkyLoom Air,4722,Travel agencies and tour operators,42.5,2026-11-11,20,3-D Secure,True,no,US,US,True,signed delivery proof attached
+T-1019,D-1019,M-004,GadgetBarn,5732,Electronics stores,2300.0,2026-11-11,20,card on file,False,no,VN,VN,False,customer agreed to terms at checkout
+T-1020,D-1020,M-005,GreenBasket,5411,Grocery stores and supermarkets,2300.0,2026-09-22,70,manual entry,False,no,VN,VN,False,none provided
+T-1021,D-1021,M-005,GreenBasket,5411,Grocery stores and supermarkets,480.0,2026-11-19,12,3-D Secure,True,no,US,US,True,refund already issued by merchant
+T-1022,D-1022,M-012,VoltMart,5732,Electronics stores,899.0,2026-11-11,20,card on file,False,no,RO,RO,False,customer agreed to terms at checkout
+T-1023,D-1023,M-012,VoltMart,5732,Electronics stores,2300.0,2026-11-11,20,3-D Secure,True,no,US,US,False,none provided
+T-1024,D-1024,M-008,QuickFix Repairs,7699,Repair shops and related services,42.5,2026-10-29,33,3-D Secure,True,no,US,US,True,refund already issued by merchant
+T-1025,D-1025,M-001,CloudNotes Pro,5815,"Digital goods: media, books, movies, music",245.0,2026-08-05,118,3-D Secure,True,no,US,US,True,none provided
+T-1026,D-1026,M-005,GreenBasket,5411,Grocery stores and supermarkets,899.0,2026-10-15,47,3-D Secure,True,no,US,US,True,signed delivery proof attached
+T-1027,D-1027,M-002,FitPulse App,5815,"Digital goods: media, books, movies, music",59.0,2026-07-19,135,3-D Secure,True,no,US,US,True,signed delivery proof attached
+T-1028,D-1028,M-009,RoadRunner Rentals,4722,Travel agencies and tour operators,1450.0,2026-11-26,5,3-D Secure,True,no,US,US,True,customer agreed to terms at checkout
+T-1029,D-1029,M-001,CloudNotes Pro,5815,"Digital goods: media, books, movies, music",245.0,2026-11-11,20,3-D Secure,True,no,US,US,True,signed delivery proof attached
+T-1030,D-1030,M-009,RoadRunner Rentals,4722,Travel agencies and tour operators,89.99,2026-10-29,33,3-D Secure,True,no,US,US,True,refund already issued by merchant
+T-1031,D-1031,M-009,RoadRunner Rentals,4722,Travel agencies and tour operators,899.0,2026-09-22,70,card on file,False,no,NG,NG,False,none provided
+T-1032,D-1032,M-005,GreenBasket,5411,Grocery stores and supermarkets,89.99,2026-09-22,70,3-D Secure,True,no,US,US,True,customer agreed to terms at checkout
+T-1033,D-1033,M-010,SkyLoom Air,4722,Travel agencies and tour operators,89.99,2026-08-05,118,3-D Secure,True,no,US,US,True,customer agreed to terms at checkout
+T-1034,D-1034,M-008,QuickFix Repairs,7699,Repair shops and related services,899.0,2026-09-22,70,3-D Secure,True,no,US,US,True,none provided
+T-1035,D-1035,M-003,FreshCart,5411,Grocery stores and supermarkets,899.0,2026-11-11,20,3-D Secure,True,no,US,US,True,customer agreed to terms at checkout
+T-1036,D-1036,M-005,GreenBasket,5411,Grocery stores and supermarkets,42.5,2026-11-11,20,3-D Secure,True,no,US,US,True,signed delivery proof attached
+T-1037,D-1037,M-006,HomeGlow Cleaning,7699,Repair shops and related services,59.0,2026-08-05,118,manual entry,False,no,BR,US,False,customer agreed to terms at checkout
+T-1038,D-1038,M-012,VoltMart,5732,Electronics stores,42.5,2026-07-19,135,manual entry,False,no,US,US,False,signed delivery proof attached
+T-1039,D-1039,M-010,SkyLoom Air,4722,Travel agencies and tour operators,120.0,2026-10-29,33,chip and PIN,False,yes,US,US,False,signed delivery proof attached
+T-1040,D-1040,M-001,CloudNotes Pro,5815,"Digital goods: media, books, movies, music",480.0,2026-11-11,20,3-D Secure,True,no,US,GB,True,customer agreed to terms at checkout

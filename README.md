@@ -100,6 +100,9 @@ Useful flags for `triage` and `run`:
 | Flag | Meaning |
 | --- | --- |
 | `--mock` | No AWS calls |
+| `--no-tools` | Old single-shot mode: the full case is in the prompt and the model calls no lookup tools |
+| `--max-tool-turns N` | Max rounds of lookup tool calls per case in agent mode (default 6) |
+| `--data-dir` | Folder with the synthetic lookup tables (default `data`) |
 | `--limit N`, `--only D-1001,D-1002` | Run a subset |
 | `--region`, `--model-id`, `--max-tokens` | Override the defaults. Environment variables `DISPUTE_TRIAGE_REGION`, `DISPUTE_TRIAGE_MODEL_ID` and `DISPUTE_TRIAGE_MAX_TOKENS` also work. Flags win |
 | `--workers N` | Parallel requests (default 1) |
@@ -113,6 +116,32 @@ Useful flags for `triage` and `run`:
 | `--input`, `--policy`, `--output`, `--report` | File paths |
 
 Two profiles are supported out of the box for cost: `us.amazon.ergo-1.0` and `global.amazon.ergo-1.0`. For any other model ID the cost column is blank.
+
+## Agent mode: Ergo calls lookup tools
+
+By default, `dispute-triage run` is an agent loop on the Bedrock Converse API (`toolConfig`). Each case gives the model only the ids and the customer's claim. The model calls lookup tools itself, reads the results, and then returns its JSON decision.
+
+| Tool | Returns |
+| --- | --- |
+| `get_transaction` | amount, merchant, MCC, date, auth method, 3-D Secure, chip, device and IP country |
+| `get_dispute_history` | prior disputes and outcomes over 12 months, count in the last 90 days |
+| `get_merchant_profile` | chargeback rate, category, risk level, refund policy |
+| `get_policy_rule` | the text of one policy rule |
+
+The lookup tables are `data/transactions.csv`, `data/dispute_history.csv` and `data/merchants.csv`. They are synthetic and deterministic. Amazon Ergo supports client-side tool use with the Converse API: see the [Ergo model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html).
+
+- The loop stops after `--max-tool-turns` rounds of tool calls (default 6). After that the tool answers with an error that asks for the final decision. If the model keeps calling tools, the case ends as an error.
+- Tokens, cost and latency are summed over every model turn of a case.
+- The final answer is the same JSON decision as before, plus `tools_used` and short `evidence` that cites fetched fields.
+- `--mock` simulates a fixed tool trace with no AWS calls. It is a rule script, not Ergo.
+- `--no-tools` runs the old single-shot mode, where the full case is in the prompt. Compare the two for accuracy and cost.
+
+```bash
+dispute-triage run --mock                 # agent mode, no AWS
+dispute-triage run --mock --no-tools      # single shot, no AWS
+```
+
+Tool traces are saved to `out/tool_traces/<run_id>.json`. `results.csv` has the columns `tools_mode`, `tool_calls`, `tools_used`, `tool_turns`, `evidence` and `tool_cap_hit`. The eval report has a Tool usage section, the dashboard has two tool charts, and the Quick pack has a Tool trace sheet.
 
 ## Output files
 
@@ -138,18 +167,18 @@ Each folder holds one kind of CSV with the same columns in every run, because a 
 Each run also builds:
 
 - `out/dashboard/dashboard.html`, a single offline file (charts included, no internet needed), plus PNG copies in `out/dashboard/png/`.
-- `out/quick_pack/run_id=<RUN_ID>/` with two files: `quick_pack.xlsx` (sheets Results, Review queue, Summary, Policy) and `dashboard.pdf`.
+- `out/quick_pack/run_id=<RUN_ID>/` with two files: `quick_pack.xlsx` (sheets Results, Review queue, Summary, Tool trace, Policy) and `dashboard.pdf`.
 
 ## Sample output (MOCK, not Ergo)
 
 This is from `dispute-triage run --mock`. The full files are in [examples/mock_run](examples/mock_run). Tokens and cost are zero because no model was called.
 
 ```text
-accuracy: 22/40 = 55%
-review queue: 16 of 40 cases
+accuracy: 40/40 = 100%
+review queue: 6 of 40 cases
 ```
 
-The 55% is the score of the crude mock rules against the synthetic labels. It says nothing about Ergo. Run it live and read your own report.
+The mock applies the policy rules in the policy's rule order, the same order as the label checker, so it matches every label. It is a rule script, not Ergo, and says nothing about Ergo. Run it live and read your own report.
 
 ## IAM permissions
 
@@ -181,7 +210,9 @@ The tool prints the cost of every run in the report. It is a list price estimate
 - Amazon Quick: Quick Sight dashboards and S3 knowledge bases need an Enterprise account. The desktop app connector and file uploads work on personal accounts. The Space is a copy of the files you uploaded.
 - The local MCP server only works while your computer is on and the desktop app is running. A run started from chat with `mock=false` calls Ergo and costs money. It is capped at 50 cases.
 - Reviewer decisions are not written back anywhere.
-- The mock mode only knows the five dispute decisions.
+- The mock mode only knows the five dispute decisions. The mock is a rule script that copies the label checker's rule order, so a mock score of 100% proves the plumbing works, not that a model is good.
+- Agent mode: the lookup tables copy the facts from the case rows, so the labels are the same in agent mode and single-shot mode. The merchant risk level is extra context. The policy has no rule that sends a case to fraud review because of the merchant alone.
+- The tool turn cap (default 6) stops a model that keeps calling tools. A case that goes past the cap ends as an error and falls back to human_review.
 
 ## Use it for something else
 

@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 from dispute_triage.dashboard import Run, load_runs, mismatches, pick_run, review_queue
 from dispute_triage.evaluate import predicted
 from dispute_triage.labels import matching_rules
+from dispute_triage.tools import LookupStore, run_tool
 
 log = logging.getLogger("dispute_triage.mcp")
 
@@ -165,8 +166,10 @@ def build_server(store: Optional[Store] = None) -> Any:
     @server.tool(description=(
         "Start a new triage run and return its summary. limit is required and is capped at "
         f"{MAX_RUN_LIMIT} cases (default {DEFAULT_RUN_LIMIT}). mock=true makes no AWS calls and costs nothing. "
-        "mock=false calls Amazon Ergo on Amazon Bedrock and costs money at list price."))
-    def run_triage(limit: int = DEFAULT_RUN_LIMIT, mock: bool = True) -> Dict[str, Any]:
+        "mock=false calls Amazon Ergo on Amazon Bedrock and costs money at list price. "
+        "tools=true (default) lets the model call lookup tools itself; tools=false is the old single-shot mode. "
+        "The output includes the tool trace of each case."))
+    def run_triage(limit: int = DEFAULT_RUN_LIMIT, mock: bool = True, tools: bool = True) -> Dict[str, Any]:
         from dispute_triage.cli import main as cli_main
 
         limit = int(limit)
@@ -182,6 +185,8 @@ def build_server(store: Optional[Store] = None) -> Any:
                 "--no-dashboard"]  # skip charts, PNG and PDF: they start a headless browser, which is slow
         if mock:
             argv.append("--mock")
+        if not tools:
+            argv.append("--no-tools")
         sink = io.StringIO()
         with redirect_stdout(sink), redirect_stderr(sink):
             code = cli_main(argv)
@@ -191,11 +196,61 @@ def build_server(store: Optional[Store] = None) -> Any:
         if not new:
             raise RuntimeError("the run finished but no new run was found")
         result = _summary(new[-1])
+        run = new[-1]
+        tpath = os.path.join(run.path, "tool_traces", f"{run.run_id}.json")
+        result["tools_mode"] = "agent" if tools else "single_shot"
+        if tools and os.path.exists(tpath):
+            with open(tpath, encoding="utf-8") as f:
+                traces = json.load(f).get("traces", {})
+            result["tool_trace"] = [
+                {"case_id": cid, "tool_calls": len(steps),
+                 "tools": [{"tool": st.get("tool", ""), "input": st.get("input", {}),
+                             "status": st.get("status", "")} for st in steps]}
+                for cid, steps in traces.items()]
         result["requested_limit"] = limit
         result["cases_requested_after_cap"] = capped
         if capped < limit:
             result["limit_note"] = f"limit was capped at {MAX_RUN_LIMIT}"
         return result
+
+    @server.tool(description=(
+        "Get the lookup tool trace of a run: for each case, every lookup tool the model called, with its input and "
+        "result. case_id is optional; without it you get a short summary per case. run_id is optional (latest run)."))
+    def get_tool_trace(case_id: Optional[str] = None, run_id: Optional[str] = None) -> Dict[str, Any]:
+        run = store.run(run_id)
+        path = os.path.join(run.path, "tool_traces", f"{run.run_id}.json") if run.path else ""
+        if not path or not os.path.exists(path):
+            return {"run_id": run.run_id, "error": "no tool trace for this run. It was a single-shot run (--no-tools), "
+                                                  "or it was made before tool traces were saved."}
+        with open(path, encoding="utf-8") as f:
+            traces = json.load(f).get("traces", {})
+        if case_id:
+            if case_id not in traces:
+                return {"run_id": run.run_id, "error": f"case {case_id} not in the tool trace"}
+            return {"run_id": run.run_id, "synthetic": True, "case_id": case_id, "tool_trace": traces[case_id]}
+        return {"run_id": run.run_id, "synthetic": True, "cases": [
+            {"case_id": cid, "tool_calls": len(steps), "tools": [st.get("tool", "") for st in steps]}
+            for cid, steps in traces.items()]}
+
+    lookups = LookupStore(os.path.dirname(os.path.abspath(store.policy)))
+
+    @server.tool(description="Look up one synthetic transaction by its id (for example T-1001): amount, merchant, MCC, "
+                            "date, auth method, 3-D Secure, chip, device and IP country.")
+    def get_transaction(transaction_id: str) -> Dict[str, Any]:
+        return run_tool(lookups, "get_transaction", {"transaction_id": transaction_id})
+
+    @server.tool(description="Look up a customer's earlier synthetic disputes and outcomes over 12 months (customer id "
+                            "like C-123). Pass dispute_id too to get the history at the time of that dispute.")
+    def get_dispute_history(customer_id: str, dispute_id: Optional[str] = None) -> Dict[str, Any]:
+        args: Dict[str, Any] = {"customer_id": customer_id}
+        if dispute_id:
+            args["dispute_id"] = dispute_id
+        return run_tool(lookups, "get_dispute_history", args)
+
+    @server.tool(description="Look up one synthetic merchant profile by its id (for example M-001): category, "
+                            "chargeback rate, risk level and refund policy.")
+    def get_merchant_profile(merchant_id: str) -> Dict[str, Any]:
+        return run_tool(lookups, "get_merchant_profile", {"merchant_id": merchant_id})
 
     return server
 

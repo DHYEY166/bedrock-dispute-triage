@@ -30,6 +30,8 @@ from dispute_triage.export import (
     write_local,
 )
 from dispute_triage.triage import SYSTEM, run_triage
+from dispute_triage.agent import AGENT_SYSTEM, DEFAULT_MAX_TOOL_TURNS, run_agent_triage
+from dispute_triage.tools import LookupStore
 
 log = logging.getLogger("dispute_triage")
 
@@ -47,6 +49,11 @@ def _add_triage_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--decisions", help="comma separated allowed decisions (default: the five dispute decisions)")
     p.add_argument("--system", help="replace the system prompt, for another domain")
     p.add_argument("--workers", type=int, default=1, help="parallel requests (default: %(default)s)")
+    p.add_argument("--no-tools", action="store_true",
+                   help="old single-shot mode: the full case is in the prompt and the model calls no lookup tools")
+    p.add_argument("--max-tool-turns", type=int, default=DEFAULT_MAX_TOOL_TURNS,
+                   help="max rounds of lookup tool calls per case in agent mode (default: %(default)s)")
+    p.add_argument("--data-dir", default="data", help="folder with the synthetic lookup tables (default: %(default)s)")
     p.add_argument("--review-threshold", type=float, default=DEFAULT_REVIEW_THRESHOLD,
                    help="confidence below this goes to the review queue (default: %(default)s)")
     p.add_argument("--export-dir", default="out/export", help="local export folder for Amazon Quick (default: %(default)s)")
@@ -63,6 +70,8 @@ def _add_eval_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--report", default="out/eval_report.md", help="Markdown report (default: %(default)s)")
     p.add_argument("--limit", type=int, help="score only the first N labeled rows")
     p.add_argument("--only", help="comma separated dispute ids")
+    p.add_argument("--review-threshold", type=float, default=0.7,
+                   help="confidence threshold used for the confident errors count (default: %(default)s)")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -97,6 +106,8 @@ def build_parser() -> argparse.ArgumentParser:
     qc.add_argument("--export-dir", default="out/export", help="export folder the MCP server reads (default: %(default)s)")
     qc.add_argument("--repo-dir", default=".", help="repo folder that holds data/ (default: current folder)")
     qc.add_argument("--write", metavar="FILE", help="also save the config to FILE, for the Import option in Quick")
+    qc.add_argument("--profile", help="AWS profile name to put in the config env as AWS_PROFILE "
+                    "(default: the AWS_PROFILE set in this shell, if any)")
 
     g = sub.add_parser("generate-data", help="write the synthetic cases with rule-based labels")
     g.add_argument("--output", default="data/disputes.csv")
@@ -116,6 +127,32 @@ def _write_rows(path: str, rows: Sequence[dict]) -> None:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
+
+
+def _write_traces(results_paths, run_id: str, traces: Dict[str, List[dict]]) -> str:
+    """Save the per-case tool trace (each tool call with its input and result) next to results.csv
+    and in the run folder of the export, so the MCP server can read it."""
+    import json
+    if isinstance(results_paths, str):
+        results_paths = [results_paths]
+    first = ""
+    for results_path in results_paths:
+        folder = os.path.join(os.path.dirname(os.path.abspath(results_path)), "tool_traces")
+        _write_trace_folder(folder, run_id, traces)
+        first = first or os.path.join(folder, "latest.json")
+    print(f"wrote tool traces to {first}")
+    return first
+
+
+def _write_trace_folder(folder: str, run_id: str, traces: Dict[str, List[dict]]) -> None:
+    import json
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"{run_id}.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"run_id": run_id, "synthetic": True, "traces": traces}, f, indent=2, default=str)
+    latest = os.path.join(folder, "latest.json")
+    with open(latest, "w", encoding="utf-8") as f:
+        json.dump({"run_id": run_id, "synthetic": True, "traces": traces}, f, indent=2, default=str)
 
 
 def cmd_triage(args: argparse.Namespace) -> Tuple[int, List[dict], str]:
@@ -153,8 +190,17 @@ def cmd_triage(args: argparse.Namespace) -> Tuple[int, List[dict], str]:
     run_id = new_run_id(started)
     try:
         decisions = [d.strip() for d in args.decisions.split(",") if d.strip()] if args.decisions else None
-        rows = run_triage(backend, policy, cases, workers=args.workers,
-                          decisions=decisions, system=args.system or SYSTEM)
+        if args.no_tools:
+            rows = run_triage(backend, policy, cases, workers=args.workers,
+                              decisions=decisions, system=args.system or SYSTEM)
+        else:
+            store = LookupStore(args.data_dir)
+            traces: Dict[str, List[dict]] = {}
+            rows = run_agent_triage(backend, policy, cases, store, max_tool_turns=args.max_tool_turns,
+                                    workers=args.workers, decisions=decisions,
+                                    system=args.system or AGENT_SYSTEM, traces=traces)
+            _write_traces([args.output, os.path.join(args.export_dir, "results", f"run_id={run_id}", "x.csv")],
+                          run_id, traces)
     except FatalBackendError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1, [], ""
@@ -206,7 +252,8 @@ def _flagged(row: dict, threshold: float) -> bool:
     return bool(review_reason(row, threshold))
 
 
-def cmd_eval(results: str, report: str, limit: Optional[int], only: Optional[str], run_id: str = "") -> int:
+def cmd_eval(results: str, report: str, limit: Optional[int], only: Optional[str], run_id: str = "",
+            review_threshold: float = 0.7) -> int:
     if not os.path.exists(results):
         print(f"error: results file not found: {results}", file=sys.stderr)
         return 2
@@ -214,7 +261,7 @@ def cmd_eval(results: str, report: str, limit: Optional[int], only: Optional[str
     if not rows:
         print("error: no rows to score", file=sys.stderr)
         return 2
-    metrics = compute_metrics(rows)
+    metrics = compute_metrics(rows, review_threshold)
     text = render_report(metrics, run_id)
     os.makedirs(os.path.dirname(os.path.abspath(report)), exist_ok=True)
     with open(report, "w", encoding="utf-8") as f:
@@ -316,7 +363,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "quick-connect":
         from dispute_triage.quickconnect import quick_connect
 
-        quick_connect(args.repo_dir, args.export_dir, write_to=args.write)
+        quick_connect(args.repo_dir, args.export_dir, write_to=args.write, profile=getattr(args, "profile", None))
         return 0
     if args.command == "dashboard":
         return cmd_dashboard(args)
@@ -328,11 +375,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         code, _, _ = cmd_triage(args)
         return code
     if args.command == "eval":
-        return cmd_eval(args.results, args.report, args.limit, args.only)
+        return cmd_eval(args.results, args.report, args.limit, args.only,
+                       review_threshold=getattr(args, "review_threshold", 0.7))
     if args.command == "run":
         code, rows, run_id = cmd_triage(args)
         if code != 0 and not rows:
             return code
-        eval_code = cmd_eval(args.output, args.report, None, None, run_id)
+        eval_code = cmd_eval(args.output, args.report, None, None, run_id, review_threshold=args.review_threshold)
         return code or eval_code
     return 2

@@ -57,7 +57,7 @@ def percentile(values: Sequence[float], pct: float) -> Optional[float]:
     return ordered[min(rank, len(ordered)) - 1]
 
 
-def compute_metrics(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+def compute_metrics(rows: Sequence[Dict[str, Any]], review_threshold: float = 0.7) -> Dict[str, Any]:
     """Metrics for a list of result rows. Works on typed rows or rows read back from CSV."""
     n_rows = len(rows)
     labeled = [r for r in rows if str(r.get("label", "")).strip()]
@@ -88,7 +88,14 @@ def compute_metrics(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     out_tok = sum(int(_num(r.get("output_tokens")) or 0) for r in rows)
 
     mismatches = [r for r in labeled if predicted(r) != r["label"]]
+    confident_errors = [
+        r for r in mismatches
+        if _truthy(r.get("valid_json", "true")) and (_num(r.get("confidence")) or 0.0) >= review_threshold
+    ]
     return {
+        "review_threshold": review_threshold,
+        "confident_errors": confident_errors,
+        "n_confident_errors": len(confident_errors),
         "n_rows": n_rows,
         "n_labeled": len(labeled),
         "correct": correct,
@@ -112,6 +119,7 @@ def compute_metrics(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         "mismatches": mismatches,
         "backends": sorted({str(r.get("backend", "")) for r in rows if r.get("backend")}),
         "model_ids": sorted({str(r.get("model_id", "")) for r in rows if r.get("model_id")}),
+        "tools": tool_usage_stats(rows),
     }
 
 
@@ -129,6 +137,86 @@ def _ms(v: Optional[float]) -> str:
 
 def _cell(text: Any) -> str:
     return str(text).replace("|", "/").replace("\n", " ")
+
+
+def tool_usage_stats(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """How the model used the lookup tools. Rows from --no-tools runs are single_shot."""
+    modes = sorted({str(r.get("tools_mode") or "single_shot") for r in rows})
+    calls = [int(_num(r.get("tool_calls")) or 0) for r in rows]
+    freq: Dict[str, int] = {}
+    for r in rows:
+        for t in str(r.get("tools_used") or "").split(";"):
+            t = t.strip()
+            if t:
+                freq[t] = freq.get(t, 0) + 1
+    used_any = sum(1 for c in calls if c > 0)
+    return {
+        "modes": modes,
+        "tool_calls_total": sum(calls),
+        "tool_calls_mean": (sum(calls) / len(calls)) if calls else None,
+        "tool_calls_max": max(calls) if calls else 0,
+        "cases_with_tools": used_any,
+        "cap_hits": sum(1 for r in rows if _truthy(r.get("tool_cap_hit"))),
+        "tool_frequency": freq,
+    }
+
+
+def tool_usage_section(m: Dict[str, Any]) -> List[str]:
+    t = m.get("tools") or {}
+    lines = ["## Tool usage", ""]
+    if "agent" not in t.get("modes", []):
+        lines += [
+            "This run used single-shot mode (--no-tools): the full case was in the prompt and the model "
+            "called no lookup tools. Run again without --no-tools to let the model fetch the facts itself.",
+            "",
+        ]
+        return lines
+    n = m["n_rows"]
+    mean = t.get("tool_calls_mean")
+    lines += [
+        "Agent mode: each case gave the model only the dispute id, the transaction id, the customer id, "
+        "the merchant id and the customer's claim. The model called lookup tools to get the facts. "
+        "Tool data is synthetic.",
+        "",
+        "| Metric | Value |",
+        "| --- | --- |",
+        f"| Lookup tool calls, total | {t.get('tool_calls_total', 0)} |",
+        f"| Lookup tool calls per case, mean | {'n/a' if mean is None else f'{mean:.2f}'} |",
+        f"| Lookup tool calls per case, max | {t.get('tool_calls_max', 0)} |",
+        f"| Cases that used at least one tool | {t.get('cases_with_tools', 0)}/{n} |",
+        f"| Cases that hit the tool turn limit | {t.get('cap_hits', 0)} |",
+        "",
+    ]
+    freq = t.get("tool_frequency") or {}
+    if freq:
+        lines += ["| Tool | Cases that used it |", "| --- | --- |"]
+        for name, c in sorted(freq.items(), key=lambda kv: (-kv[1], kv[0])):
+            lines.append(f"| {name} | {c} |")
+        lines.append("")
+    lines += [
+        "Tokens and cost are summed over every model turn in a case, including the turns that asked for a tool. "
+        "Compare with a --no-tools run of the same cases to see what the tool loop adds.",
+        "",
+    ]
+    return lines
+
+
+def confident_errors_section(m: Dict[str, Any]) -> List[str]:
+    if not m["n_labeled"]:
+        return []
+    thr = m.get("review_threshold", 0.7)
+    ce = m.get("confident_errors") or []
+    lines = ["## Confident errors", "",
+             f"Wrong decisions that the model gave with confidence {thr:g} or higher. These skip the review queue, "
+             "because the queue only flags low confidence or invalid output.", "",
+             f"Confident errors: {len(ce)} of {len(m['mismatches'])} mismatches ({m['n_labeled']} labeled cases).", ""]
+    if ce:
+        lines += ["| Dispute | Label | Model | Confidence | Clause |", "| --- | --- | --- | --- | --- |"]
+        for r in ce:
+            lines.append(f"| {r.get('dispute_id', '')} | {r['label']} | {predicted(r)} | {r.get('confidence', '')} | "
+                         f"{_cell(r.get('policy_clause', ''))} |")
+        lines.append("")
+    return lines
 
 
 def render_report(m: Dict[str, Any], run_id: str = "") -> str:
@@ -166,6 +254,9 @@ def render_report(m: Dict[str, Any], run_id: str = "") -> str:
     for d, n in sorted(m["decision_mix"].items(), key=lambda kv: (-kv[1], kv[0])):
         lines.append(f"| {d} | {n} |")
     lines.append("")
+
+    lines += tool_usage_section(m)
+    lines += confident_errors_section(m)
 
     if m["n_labeled"]:
         lines += ["## Per class", "", "| Label | Rows | Correct | Recall | Precision |", "| --- | --- | --- | --- | --- |"]

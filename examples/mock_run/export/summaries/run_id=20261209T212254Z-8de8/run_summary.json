@@ -1,0 +1,29 @@
+{
+  "run_id": "20261209T212254Z-8de8",
+  "run_timestamp": "2026-12-09T21:22:54+00:00",
+  "backends": [
+    "mock"
+  ],
+  "model_ids": [
+    "mock"
+  ],
+  "rows": 40,
+  "labeled_rows": 40,
+  "accuracy": 1.0,
+  "valid_json_rate": 1.0,
+  "repaired_rows": 0,
+  "input_tokens": 100000,
+  "output_tokens": 10800,
+  "cost_usd": null,
+  "latency_p50_ms": 0.1,
+  "latency_p95_ms": 0.1,
+  "review_threshold": 0.7,
+  "review_queue_rows": 6,
+  "decision_mix": {
+    "human_review": 9,
+    "deny_with_reason": 6,
+    "escalate_fraud": 14,
+    "request_info": 6,
+    "auto_credit": 5
+  }
+}

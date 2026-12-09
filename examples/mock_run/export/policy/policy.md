@@ -32,3 +32,16 @@ Edge cases:
 
 - A fraud case that is unauthorized and not 3-D Secure authenticated goes to escalate_fraud, even if it is older than 120 days. P3 comes before P1.
 - A fraud claim that was 3-D Secure authenticated is not covered by P3. Follow the remaining rules in the order above. For example, an authenticated fraud claim under 100 USD with 0 prior disputes gets auto_credit from P2.
+
+## Lookup tools (agent mode)
+
+By default the triage agent gets only the dispute id, the transaction id, the customer id, the merchant id and the customer's claim. It must call lookup tools to get the facts that the rules use:
+
+- `get_transaction(transaction_id)`: amount, merchant, MCC, date, days since the transaction, auth method, 3-D Secure, chip, device and IP country, delivery confirmed, merchant evidence.
+- `get_dispute_history(customer_id)`: prior disputes and their outcomes over 12 months, and the count in the last 90 days.
+- `get_merchant_profile(merchant_id)`: category, chargeback rate, risk level and refund policy.
+- `get_policy_rule(rule_id)`: the text of one rule.
+
+The rules and the rule order above do not change in agent mode. The merchant risk level is extra context only. No rule sends a case to escalate_fraud because of the merchant alone. Use `--no-tools` to run the old single-shot mode, where the full case is in the prompt.
+
+All lookup data is synthetic.

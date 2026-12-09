@@ -134,13 +134,172 @@ class BedrockBackend:
         )
 
 
+    def converse_turn(self, system: str, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]]) -> TurnReply:
+        """One Converse call with toolConfig. messages already use content blocks."""
+        from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
+
+        kwargs: Dict[str, Any] = dict(
+            modelId=self.settings.model_id,
+            system=[{"text": system}],
+            messages=messages,
+            inferenceConfig={"maxTokens": self.settings.max_tokens},
+        )
+        if tools:
+            kwargs["toolConfig"] = {"tools": tools}
+        t0 = time.perf_counter()
+        try:
+            resp = self.client.converse(**kwargs)
+        except NoCredentialsError as e:
+            raise FatalBackendError("No AWS credentials found. Run: aws login") from e
+        except ClientError as e:
+            code = e.response.get("Error", {}).get("Code", "")
+            if code in _FATAL_CODES:
+                msg = e.response.get("Error", {}).get("Message", "")
+                raise FatalBackendError(f"{code}: {_FATAL_CODES[code]} AWS said: {msg}") from e
+            raise TransientBackendError(f"{code or 'ClientError'}: {e}") from e
+        except BotoCoreError as e:
+            raise TransientBackendError(f"{type(e).__name__}: {e}") from e
+        latency_ms = (time.perf_counter() - t0) * 1000
+        blocks = resp["output"]["message"]["content"]
+        tool_uses = []
+        for b in blocks:
+            if "toolUse" in b:
+                tu = b["toolUse"]
+                tool_uses.append({"tool_use_id": tu.get("toolUseId", ""), "name": tu.get("name", ""),
+                                  "input": tu.get("input", {})})
+        text = "".join(b["text"] for b in blocks if "text" in b)
+        usage = resp.get("usage", {})
+        return TurnReply(
+            text=text, content_blocks=blocks, tool_uses=tool_uses,
+            stop_reason=resp.get("stopReason", ""),
+            input_tokens=int(usage.get("inputTokens", 0)),
+            output_tokens=int(usage.get("outputTokens", 0)),
+            latency_ms=latency_ms,
+        )
+
+
+
 _CASE_IN_PROMPT = re.compile(r"DISPUTE CASE \(JSON\):\n(\{[^\n]*\})\n")
 
 
-class MockBackend:
+
+@dataclass
+class TurnReply:
+    """One Converse response in the tool loop."""
+
+    text: str
+    content_blocks: List[Dict[str, Any]]
+    tool_uses: List[Dict[str, Any]]  # {"tool_use_id", "name", "input"}
+    stop_reason: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    latency_ms: float = 0.0
+
+
+_AGENT_CASE = re.compile(r"DISPUTE \(ids and the customer's claim only\):\n(\{[^\n]*\})\n")
+
+
+def _collect_tool_results(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    out = []
+    for m in messages:
+        if m.get("role") != "user":
+            continue
+        for b in m.get("content", []):
+            if "toolResult" in b:
+                for c in b["toolResult"].get("content", []):
+                    if "json" in c:
+                        out.append(c["json"])
+    return out
+
+
+MOCK_CONFIDENCE = {"P3": 0.9, "P9": 0.9, "P8": 0.9, "P1": 0.85, "P5": 0.85, "P4": 0.8, "P6": 0.85,
+                   "P2": 0.8, "P7": 0.55}
+
+
+def mock_rule_decision(case: Dict[str, Any]):
+    """Mock decision from the label checker, so it follows the policy rule order (P3 > P9 > ...)."""
+    from dispute_triage.labels import matching_rules
+
+    c = dict(case)
+    c.setdefault("days_since_transaction", "0")
+    c.setdefault("customer_reason", "")
+    c.setdefault("three_ds_authenticated", "False")
+    c.setdefault("merchant_evidence", "")
+    rule = matching_rules(c)[0]
+    return rule["outcome"], rule["clause"], MOCK_CONFIDENCE[rule["clause"]]
+
+
+def _mock_decision_from_facts(facts: Dict[str, Any]) -> Dict[str, Any]:
+    decision, clause, confidence = mock_rule_decision(facts)
+    return {
+        "decision": decision,
+        "confidence": confidence,
+        "policy_clause": clause,
+        "reason": "MOCK RESULT for testing only.",
+        "missing_info": [],
+        "evidence": [
+            f"transaction.amount_usd = {facts.get('amount_usd', '')}",
+            f"history.prior_disputes_90d = {facts.get('prior_disputes_90d', '')}",
+            f"transaction.three_ds_authenticated = {facts.get('three_ds_authenticated', '')}",
+        ],
+    }
+
+
+
+class MockToolBackendMixin:
+    """Deterministic tool trace for the offline mock. It is NOT AI.
+
+    Turn 1 asks for the transaction, the dispute history and the merchant profile in one go.
+    Turn 2 reads the tool results and gives the final JSON decision.
+    """
+
+    always_call_tools = False  # set True in tests to check the tool turn cap
+
+    def converse_turn(self, system: str, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]]) -> "TurnReply":
+        first_text = ""
+        for b in messages[0].get("content", []):
+            if "text" in b:
+                first_text = b["text"]
+        match = _AGENT_CASE.search(first_text)
+        if not match:
+            raise TransientBackendError("mock backend could not find the dispute in the prompt")
+        view = json.loads(match.group(1))
+        results = _collect_tool_results(messages)
+        if self.always_call_tools or not results:
+            uses = [
+                {"tool_use_id": "mock-1", "name": "get_transaction", "input": {"transaction_id": view["transaction_id"]}},
+                {"tool_use_id": "mock-2", "name": "get_dispute_history",
+                 "input": {"customer_id": view["customer_id"], "dispute_id": view["dispute_id"]}},
+                {"tool_use_id": "mock-3", "name": "get_merchant_profile", "input": {"merchant_id": view["merchant_id"]}},
+            ]
+            blocks = [{"toolUse": {"toolUseId": u["tool_use_id"], "name": u["name"], "input": u["input"]}} for u in uses]
+            return TurnReply(text="", content_blocks=blocks, tool_uses=uses, stop_reason="tool_use",
+                             input_tokens=900, output_tokens=120)
+        facts: Dict[str, Any] = {k: view[k] for k in ("customer_reason",) if k in view}
+        for r in results:
+            if "transaction" in r:
+                facts.update(r["transaction"])
+            if "history" in r:
+                facts.update(r["history"])
+            if "history_by_dispute" in r:
+                for h in r["history_by_dispute"]:
+                    if h["dispute_id"] == view["dispute_id"]:
+                        facts.update(h)
+        if "amount_usd" not in facts or "prior_disputes_90d" not in facts:
+            body = {"decision": "request_info", "confidence": 0.4, "policy_clause": "P7",
+                    "reason": "MOCK RESULT: the lookups did not return the facts.", "missing_info": ["transaction"],
+                    "evidence": []}
+        else:
+            body = _mock_decision_from_facts(facts)
+        text = json.dumps(body)
+        return TurnReply(text=text, content_blocks=[{"text": text}], tool_uses=[], stop_reason="end_turn",
+                         input_tokens=1600, output_tokens=150)
+
+
+class MockBackend(MockToolBackendMixin):
     """Offline stand-in. It is NOT AI. It exists to test the plumbing without AWS.
 
-    It reads the case back out of the prompt and applies a few crude rules,
+    It reads the case back out of the prompt and applies the policy rules in the policy's rule order,
     so it also proves the label is not in the prompt.
     """
 
@@ -152,19 +311,9 @@ class MockBackend:
         if not match:
             raise TransientBackendError("mock backend could not find the case in the prompt")
         case = json.loads(match.group(1))
-        amount = float(case["amount_usd"])
-        prior = int(case["prior_disputes_90d"])
-        # Crude rules. Confidence is a fixed number so the review queue has something to show.
-        if prior >= 3:
-            decision, clause, confidence = "human_review", "P9", 0.9
-        elif amount >= 1000:
-            decision, clause, confidence = "human_review", "P8", 0.9
-        elif case["merchant_evidence"] == "refund already issued by merchant":
-            decision, clause, confidence = "deny_with_reason", "P5", 0.85
-        elif amount < 100 and prior == 0:
-            decision, clause, confidence = "auto_credit", "P2", 0.8
-        else:
-            decision, clause, confidence = "request_info", "P7", 0.55
+        # Uses the label checker's rule order (P3 fraud > P9 repeat disputers > ...).
+        # Confidence is a fixed number per rule so the review queue has something to show.
+        decision, clause, confidence = mock_rule_decision(case)
         body = {
             "decision": decision,
             "confidence": confidence,

@@ -60,7 +60,7 @@ def test_quick_pack_has_exactly_two_files_and_sheets(run_dir):
     assert files == ["dashboard.pdf", "quick_pack.xlsx"]
     assert (packs[0] / "dashboard.pdf").read_bytes().startswith(b"%PDF")
     wb = openpyxl.load_workbook(packs[0] / "quick_pack.xlsx")
-    assert wb.sheetnames == ["Results", "Review queue", "Summary", "Policy"]
+    assert wb.sheetnames == ["Results", "Review queue", "Summary", "Tool trace", "Policy"]
     ws = wb["Results"]
     assert ws.freeze_panes == "A2"
     assert ws.max_row == 41  # header + 40 cases
@@ -145,7 +145,8 @@ def server(run_dir):
 def test_mcp_lists_tools(server):
     names = {t.name for t in asyncio.run(server.list_tools())}
     assert names == {"get_latest_run_summary", "list_runs", "list_review_queue", "get_case",
-                     "explain_case", "get_policy", "run_triage"}
+                     "explain_case", "get_policy", "run_triage",
+                     "get_tool_trace", "get_transaction", "get_dispute_history", "get_merchant_profile"}
 
 
 def test_mcp_read_tools(server):
@@ -154,7 +155,7 @@ def test_mcp_read_tools(server):
     _, runs = call(server, "list_runs")
     assert runs["count"] >= 1
     _, q = call(server, "list_review_queue", {"limit": 3})
-    assert q["returned"] <= 3 and q["total_in_queue"] == 16
+    assert q["returned"] <= 3 and q["total_in_queue"] == 6
     _, c = call(server, "get_case", {"case_id": "D-1001"})
     assert c["case"]["dispute_id"] == "D-1001" and "decision" in c["case"]
     _, e = call(server, "explain_case", {"case_id": "D-1005"})
@@ -189,7 +190,7 @@ def test_quick_connect_config_paths_and_clipboard(tmp_path):
     assert server["env"]["DISPUTE_TRIAGE_POLICY"] == os.path.join(str(ROOT), "data", "policy.md")
     assert copied == [text] and tool == "pbcopy"
     joined = "\n".join(printed)
-    assert "Local connector" in joined and "Copied to the clipboard" in joined
+    assert "Paste JSON" in joined and "Copied to the clipboard" in joined
 
 
 def test_quick_connect_without_clipboard_tool(tmp_path):

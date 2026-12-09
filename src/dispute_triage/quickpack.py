@@ -71,6 +71,27 @@ def _style_table(ws: Any, headers: Sequence[str], rows: Sequence[Mapping[str, An
         ws.column_dimensions[get_column_letter(c)].width = min(max(10, longest + 2), 60)
 
 
+def _tool_trace_rows(run: Run) -> List[Dict[str, Any]]:
+    """One row per lookup tool call, from the tool trace saved in the run folder."""
+    path = os.path.join(run.path, "tool_traces", f"{run.run_id}.json") if getattr(run, "path", "") else ""
+    if not path or not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    out: List[Dict[str, Any]] = []
+    for dispute_id, steps in data.get("traces", {}).items():
+        for st in steps:
+            out.append({
+                "dispute_id": dispute_id,
+                "tool_turn": st.get("turn", ""),
+                "tool": st.get("tool", ""),
+                "input": json.dumps(st.get("input", {}), sort_keys=True),
+                "status": st.get("status", ""),
+                "output": json.dumps(st.get("output", {}), sort_keys=True)[:1000],
+            })
+    return out
+
+
 def build_xlsx(run: Run, policy_text: str) -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Font
@@ -111,6 +132,16 @@ def build_xlsx(run: Run, policy_text: str) -> bytes:
     ]
     for d, n in sorted(Counter(str(r.get("decision", "")) for r in run.rows).items()):
         summary_rows.append([f"decision_count_{d}", n])
+    from dispute_triage.evaluate import tool_usage_stats
+
+    t = tool_usage_stats(run.rows)
+    summary_rows.append(["tools_mode", ", ".join(t["modes"])])
+    summary_rows.append(["tool_calls_total", t["tool_calls_total"]])
+    summary_rows.append(["tool_calls_per_case_mean", None if t["tool_calls_mean"] is None else round(t["tool_calls_mean"], 2)])
+    summary_rows.append(["cases_with_tool_calls", t["cases_with_tools"]])
+    summary_rows.append(["cases_that_hit_tool_turn_limit", t["cap_hits"]])
+    for name, c in sorted(t["tool_frequency"].items(), key=lambda kv: (-kv[1], kv[0])):
+        summary_rows.append([f"cases_using_{name}", c])
     wsum.cell(row=1, column=1, value="metric").font = Font(bold=True, color="FFFFFF")
     wsum.cell(row=1, column=2, value="value").font = Font(bold=True, color="FFFFFF")
     from openpyxl.styles import PatternFill
@@ -123,6 +154,13 @@ def build_xlsx(run: Run, policy_text: str) -> bytes:
     wsum.freeze_panes = "A2"
     wsum.column_dimensions["A"].width = 34
     wsum.column_dimensions["B"].width = 30
+
+    wt = wb.create_sheet("Tool trace")
+    trace_rows = _tool_trace_rows(run)
+    if trace_rows:
+        _style_table(wt, list(trace_rows[0].keys()), trace_rows)
+    else:
+        wt.cell(row=1, column=1, value="No tool trace for this run (single-shot mode, or the trace file is missing).")
 
     wp = wb.create_sheet(SHEET_POLICY)
     wp.cell(row=1, column=1, value="policy (one line per row)").font = Font(bold=True, color="FFFFFF")

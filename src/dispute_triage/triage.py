@@ -147,6 +147,7 @@ RESULT_FIELDS = [
     "decision", "confidence", "policy_clause", "reason", "missing_info",
     "valid_json", "repaired", "attempts", "input_tokens", "output_tokens",
     "cost_usd", "latency_ms", "error", "backend", "model_id",
+    "tools_mode", "tool_calls", "tools_used", "tool_turns", "evidence", "tool_cap_hit",
 ]
 
 
@@ -169,6 +170,12 @@ def result_to_row(case: Dict[str, Any], res: CaseResult, backend: Backend) -> Di
         "error": res.error,
         "backend": backend.name,
         "model_id": backend.model_id,
+        "tools_mode": "single_shot",
+        "tool_calls": 0,
+        "tools_used": "",
+        "tool_turns": 0,
+        "evidence": "",
+        "tool_cap_hit": False,
     })
     if "label" in case:
         row["label"] = case["label"]

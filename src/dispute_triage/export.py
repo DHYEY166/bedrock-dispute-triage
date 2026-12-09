@@ -37,6 +37,7 @@ _RESULT_TAIL = [
     "label", "is_correct", "valid_json", "repaired", "attempts",
     "input_tokens", "output_tokens", "cost_usd", "latency_ms",
     "needs_review", "review_reason",
+    "tools_mode", "tool_calls", "tools_used", "tool_turns", "evidence", "tool_cap_hit",
 ]
 _REVIEW_HEAD = ["run_id", "run_timestamp"]
 _REVIEW_TAIL = ["decision", "confidence", "policy_clause", "reason", "missing_info", "review_reason"]
