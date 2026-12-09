@@ -52,6 +52,28 @@ _FATAL_CODES = {
 }
 
 
+CREDENTIALS_HELP = (
+    "Could not load AWS credentials.\n"
+    "  1. Sign in:            aws login --profile <name>\n"
+    "  2. Use that profile:   export AWS_PROFILE=<name>\n"
+    "  3. If the error mentions botocore[crt], install it:  pip install \"boto3[crt]\"\n"
+    "Then check with: aws sts get-caller-identity"
+)
+
+
+class CredentialsSetupError(FatalBackendError):
+    """AWS credentials are missing, the profile does not exist, or botocore[crt] is not installed."""
+
+
+def _credential_errors():
+    from botocore import exceptions as be
+
+    names = ["NoCredentialsError", "MissingDependencyException", "ProfileNotFound",
+             "PartialCredentialsError", "UnauthorizedSSOTokenError", "TokenRetrievalError",
+             "LoginRefreshRequired", "CredentialRetrievalError"]
+    return tuple(getattr(be, n) for n in names if hasattr(be, n))
+
+
 class BedrockBackend:
     """Calls Amazon Bedrock with the Converse API."""
 
@@ -64,14 +86,17 @@ class BedrockBackend:
             import boto3
             from botocore.config import Config
 
-            client = boto3.client(
-                "bedrock-runtime",
-                region_name=settings.region,
-                config=Config(
-                    read_timeout=settings.timeout_s,
-                    retries={"max_attempts": 5, "mode": "standard"},
-                ),
-            )
+            try:
+                client = boto3.client(
+                    "bedrock-runtime",
+                    region_name=settings.region,
+                    config=Config(
+                        read_timeout=settings.timeout_s,
+                        retries={"max_attempts": 5, "mode": "standard"},
+                    ),
+                )
+            except _credential_errors() as e:
+                raise CredentialsSetupError(f"{CREDENTIALS_HELP}\nDetails: {type(e).__name__}: {e}") from e
         self.client = client
 
     def complete(self, system: str, messages: List[Message]) -> Reply:

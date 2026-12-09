@@ -84,13 +84,14 @@ Notes on this policy:
 - The Region-less ARN (`arn:aws:bedrock:::foundation-model/amazon.ergo-1.0`) is only needed for the global profile. Delete it and the global profile line if you only use `us.amazon.ergo-1.0`.
 - The S3 statements are only needed for the S3 export used by Path 3 in [quick-setup.md](quick-setup.md) (console Quick). Paths 1 and 2 work with local files. Delete the S3 statements if you skip Path 3.
 
-Create and attach it:
+Create a dedicated IAM user for this work, for example `cb-builder`, instead of using the root user. Give it console access and the two policies below.
 
-1. Open the IAM console and choose **Policies**, then **Create policy**, then the **JSON** option.
-2. Paste the JSON above with your values filled in, choose **Next**, name it (for example `dispute-triage-access`), and choose **Create policy**.
-3. Choose **Users**, then your user name.
-4. On the **Permissions** tab, choose **Add permissions**, then **Attach policies directly**.
-5. Select the policy you just created, choose **Next**, then **Add permissions**.
+1. Open the IAM console and choose **Users**, then **Create user**.
+2. Enter the user name, for example `cb-builder`. Tick **Provide user access to the AWS Management Console**, set a password, and finish.
+3. Open the user. On the **Permissions** tab, choose **Add permissions**, then **Create inline policy**, then the **JSON** option. Paste the JSON above with your values filled in, choose **Next**, name it (for example `dispute-triage-access`), and choose **Create policy**. An inline policy belongs to this one user.
+4. On the same **Permissions** tab, choose **Add permissions**, then **Attach policies directly**. Select the AWS managed policy `SignInLocalDevelopmentAccess`, choose **Next**, then **Add permissions**. `aws login` needs it (step 4).
+
+If you already keep this policy as a customer managed policy, you can attach it in step 4 instead of using an inline policy.
 
 ## 4. Allow console sign-in for the CLI (only if you use `aws login`)
 
@@ -101,9 +102,12 @@ Create and attach it:
 Option A: your own computer.
 
 1. Install AWS CLI version 2.32.0 or later. `aws login` is not available in older versions.
-2. Run `aws login`. A browser opens. Pick your console session or sign in.
-3. When asked for a Region, enter `us-east-1`.
-4. Check it worked: `aws sts get-caller-identity`
+2. Sign out of any root session in your browser first. If the browser is still signed in as root, `aws login` can pick up that root session, and the CLI then runs as root. A private browser window avoids this.
+3. Run `aws login --profile cb-builder`. Using a named profile keeps this login apart from your other AWS work. Replace `cb-builder` with your user name.
+4. When asked for a Region, enter `us-east-1`. A browser opens. Choose **IAM user** and sign in as your dedicated user, not root.
+5. Before you confirm, read the identity the CLI shows. The ARN must end in `user/cb-builder`. If it ends in `:root`, answer no, run `aws logout --profile cb-builder`, and start again from step 2.
+6. In the same terminal, set the profile for this shell: `export AWS_PROFILE=cb-builder`
+7. Check it worked: `aws sts get-caller-identity --profile cb-builder`. The `Arn` must end in `user/cb-builder`.
 
 The CLI refreshes the credentials for up to 12 hours. After that, run `aws login` again. If the machine has no browser, use `aws login --remote`.
 
@@ -125,7 +129,13 @@ python -m pytest -q
 dispute-triage run --mock
 ```
 
-The repo is private until you make it public. Clone it while signed in to GitHub as the owner.
+The repo is private until you make it public. While it is private, Git needs you to be signed in to GitHub as the owner. If the clone fails with `Authentication failed`, install the GitHub CLI and sign in once:
+
+```bash
+gh auth login
+```
+
+Choose **GitHub.com**, **HTTPS**, **Yes** to authenticate Git, then **Login with a web browser**, and sign in as the owner. Then clone again. Skip this when the repo is public.
 
 ## 7. Cheap smoke test
 

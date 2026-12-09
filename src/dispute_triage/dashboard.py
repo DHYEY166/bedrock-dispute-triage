@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import html
 import json
+import contextlib
 import os
 from collections import Counter
 from dataclasses import dataclass, field
@@ -322,6 +323,45 @@ def build_figures(runs: Sequence[Run], run: Run) -> Dict[str, Any]:
             fig.update_yaxes(title="total cost (USD)", tickprefix="$")
             figs["run_cost_trend"] = _base_layout(fig, "Total cost per run", height=320)
     return figs
+
+
+# Loggers that print INFO lines while a PNG is exported (kaleido starts a headless browser).
+_NOISY_LOGGERS = ("kaleido", "choreographer", "logistro", "chrome_wrapper")
+
+
+def silence_chart_logs() -> None:
+    """Hide the INFO chatter of the PNG export."""
+    import logging
+    import warnings
+
+    for name in _NOISY_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+    warnings.filterwarnings("ignore", message="The kopts argument is ignored")
+
+
+@contextlib.contextmanager
+def kaleido_session():
+    """Keep one headless browser open for all PNG exports in the block, instead of one per chart."""
+    silence_chart_logs()
+    try:
+        import kaleido
+    except Exception:
+        yield
+        return
+    started = False
+    try:
+        kaleido.start_sync_server(silence_warnings=True)
+        started = True
+    except Exception:
+        pass
+    try:
+        yield
+    finally:
+        if started:
+            try:
+                kaleido.stop_sync_server(silence_warnings=True)
+            except Exception:
+                pass
 
 
 def png_for(fig: Any, path: str, width: int = 1100, height: int = 620) -> bool:

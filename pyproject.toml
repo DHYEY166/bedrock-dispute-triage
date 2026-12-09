@@ -11,7 +11,7 @@ requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Dhyey Desai" }]
 dependencies = [
-    "boto3>=1.35",
+    "boto3[crt]>=1.40",
     "plotly>=6,<7",
     "kaleido>=1",
     "matplotlib>=3.8",

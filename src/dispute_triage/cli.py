@@ -14,6 +14,7 @@ from dispute_triage import __version__
 from dispute_triage.backends import (
     Backend,
     BedrockBackend,
+    CredentialsSetupError,
     FatalBackendError,
     MockBackend,
 )
@@ -138,7 +139,11 @@ def cmd_triage(args: argparse.Namespace) -> Tuple[int, List[dict], str]:
     with open(args.policy, encoding="utf-8") as f:
         policy = f.read()
 
-    backend: Backend = MockBackend() if args.mock else BedrockBackend(settings)
+    try:
+        backend: Backend = MockBackend() if args.mock else BedrockBackend(settings)
+    except CredentialsSetupError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2, [], ""
     if args.mock:
         log.warning("MOCK mode: no AWS calls. Decisions come from a rule script, not from Ergo.")
     else:
@@ -228,6 +233,14 @@ QUICK_URL = "https://aws.com/quick"
 
 def make_outputs(base: str, export_dir: str, policy: str, run_id: Optional[str], png: bool = True) -> Dict[str, object]:
     """Build the HTML dashboard, PNG charts and the Quick pack for one run."""
+    from dispute_triage.dashboard import generate_dashboard, kaleido_session, load_runs, pick_run
+    from dispute_triage.quickpack import build_quick_pack, pack_s3_files
+
+    with kaleido_session():
+        return _make_outputs(base, export_dir, policy, run_id, png)
+
+
+def _make_outputs(base: str, export_dir: str, policy: str, run_id: Optional[str], png: bool) -> Dict[str, object]:
     from dispute_triage.dashboard import generate_dashboard, load_runs, pick_run
     from dispute_triage.quickpack import build_quick_pack, pack_s3_files
 
@@ -245,7 +258,9 @@ def print_next_steps(res: Dict[str, object]) -> None:
     if dash["png_failed"]:
         print("warning: PNG export failed for: " + ", ".join(dash["png_failed"]), file=sys.stderr)
     print(f"Quick pack: {pack['dir']}")
-    print("Next step: drag both files (quick_pack.xlsx and dashboard.pdf) into your Quick Space.")
+    pack_dir = pack["dir"]
+    print("Connect Quick: run `dispute-triage quick-connect` (see docs/quick-setup.md). "
+          f"Browser-only? Drag the two files in {pack_dir}/.")
 
 
 def open_for_user(folder: str) -> None:
@@ -279,8 +294,18 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
     return 0
 
 
+def silence_chart_logs() -> None:
+    """Hide the INFO chatter from the PNG export (kaleido, choreographer, logistro)."""
+    import warnings
+
+    for name in ("kaleido", "choreographer", "logistro", "chrome_wrapper"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    warnings.filterwarnings("ignore", message="The kopts argument is ignored")
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr)
+    silence_chart_logs()
     args = build_parser().parse_args(argv)
 
     if args.command == "mcp":

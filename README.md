@@ -227,6 +227,7 @@ tests/          pytest, with a mocked Bedrock client
 | `AccessDeniedException` | The IAM policy. Both Regions' foundation model ARNs and the inference profile ARN must be listed |
 | `ResourceNotFoundException` or `ValidationException` | `--model-id` and `--region`. Ergo is only callable through `us.amazon.ergo-1.0` or `global.amazon.ergo-1.0` |
 | `No AWS credentials found` | Run `aws login`, or set credentials another way |
+| `Missing Dependency: ... botocore[crt]` | `aws login` credentials need the CRT extra. Run `pip install "boto3[crt]"` (this repo already asks for it), then `aws login --profile <name>` and `export AWS_PROFILE=<name>` |
 | `ExpiredTokenException` | Run `aws login` again |
 | `S3 upload failed` | The bucket name, its Region, and `s3:PutObject` on the prefix |
 

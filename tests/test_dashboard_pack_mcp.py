@@ -71,7 +71,8 @@ def test_run_prints_next_step(tmp_path, capsys):
     assert main(["triage", *cli_args(tmp_path, "--mock", "--limit", "2", "--no-png")]) == 0
     out = capsys.readouterr().out
     assert "Quick pack:" in out
-    assert "drag both files (quick_pack.xlsx and dashboard.pdf) into your Quick Space" in out
+    assert "Connect Quick: run `dispute-triage quick-connect` (see docs/quick-setup.md)." in out
+    assert "Browser-only? Drag the two files in" in out
 
 
 def test_dashboard_command_over_existing_runs(run_dir):
