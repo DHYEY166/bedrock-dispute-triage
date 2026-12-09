@@ -148,7 +148,7 @@ The tool prints the cost of every run in the report. It is a list price estimate
 
 - The data and the policy are synthetic. Real dispute rules come from card networks and your bank, and real customer data needs real controls. Keep a person in the loop for anything that moves money.
 - Labels come from a rule checker (`src/dispute_triage/labels.py`). The score is only as good as that checker. Read some rows before you trust a number.
-- The model reads the policy and decides. It does not run the checker. Two rules can overlap, and the checker picks a fixed order that the policy text does not state. Some mismatches are the policy being unclear, not the model being wrong.
+- The model reads the policy and decides. It does not run the checker. Two rules can overlap. The policy states the rule order in its "Rule order" section, and the checker uses the same order. Some mismatches can still come from wording that is open to reading, so read the mismatch list before blaming the model.
 - Ergo has no in-Region option. Requests from us-east-1 can be served in us-east-2.
 - Output is checked and repaired once. After that, a case falls back to `human_review` and is flagged as invalid.
 - Amazon Quick: dashboards and direct S3 access need an Enterprise account. The Free and Plus path uses file uploads. The Space is a copy of the files you uploaded.

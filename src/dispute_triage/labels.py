@@ -4,6 +4,9 @@ The labels are worked out by code, so the eval can score the model.
 They are only as good as this checker. Read a few rows yourself and fix any label
 that does not match the policy as written.
 
+This order is the "Rule order" section of policy.md, so the model reads the same
+order that the checker uses.
+
 Priority used (highest first):
   P3 fraud > P9 repeat disputers > P8 large amounts > P1 dispute window >
   P5 merchant refund > P4 delivery proof > P6 duplicate charge > P2 small amounts >

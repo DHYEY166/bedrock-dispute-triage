@@ -110,3 +110,49 @@ def test_generator_is_deterministic_and_synthetic():
 ])
 def test_label_rules(case, expected):
     assert label_case(case) == expected
+
+
+def _c(**kw):
+    base = {"amount_usd": 50, "prior_disputes_90d": 0, "days_since_transaction": 5,
+            "customer_reason": "wrong_amount", "three_ds_authenticated": True,
+            "merchant_evidence": "none provided"}
+    base.update(kw)
+    return base
+
+
+@pytest.mark.parametrize("case,expected", [
+    # P3 beats P1: an unauthorized, unauthenticated fraud case older than 120 days is escalated.
+    (_c(customer_reason="fraud_unauthorized", three_ds_authenticated=False, days_since_transaction=135), "escalate_fraud"),
+    # P3 beats P9 and P8.
+    (_c(customer_reason="fraud_unauthorized", three_ds_authenticated=False, prior_disputes_90d=4, amount_usd=2300), "escalate_fraud"),
+    # An authenticated fraud claim is not covered by P3. The remaining rules apply: P2 here.
+    (_c(customer_reason="fraud_unauthorized", three_ds_authenticated=True), "auto_credit"),
+    # ... or P8 when the amount is large.
+    (_c(customer_reason="fraud_unauthorized", three_ds_authenticated=True, amount_usd=2300), "human_review"),
+    # ... or P1 when the dispute is late.
+    (_c(customer_reason="fraud_unauthorized", three_ds_authenticated=True, days_since_transaction=135, amount_usd=500, prior_disputes_90d=1), "human_review"),
+    # P9 beats P8, P8 beats P1.
+    (_c(prior_disputes_90d=3, amount_usd=2300), "human_review"),
+    (_c(amount_usd=2300, days_since_transaction=135), "human_review"),
+])
+def test_rule_order_edge_cases(case, expected):
+    assert label_case(case) == expected
+
+
+def test_policy_states_the_rule_order():
+    text = (ROOT / "data" / "policy.md").read_text(encoding="utf-8")
+    assert "## Rule order" in text
+    assert "When rules give the same outcome, the order does not matter." in text
+    assert "even if it is older than 120 days" in text
+    assert "3-D Secure authenticated is not covered by P3" in text
+    doc = (ROOT / "src" / "dispute_triage" / "labels.py").read_text(encoding="utf-8")
+    assert "Rule order" in doc
+
+
+def test_fraud_cases_in_the_data_follow_the_order():
+    import csv
+
+    rows = list(csv.DictReader(open(ROOT / "data" / "disputes.csv", encoding="utf-8")))
+    for r in rows:
+        if r["customer_reason"] == "fraud_unauthorized" and r["three_ds_authenticated"] == "False":
+            assert r["label"] == "escalate_fraud", r["dispute_id"]
