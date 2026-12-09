@@ -14,8 +14,8 @@ All data here is synthetic. The bank and the policy are made up. This is a demo,
 2. **Validate.** The JSON is checked against a schema. If it is invalid, the tool asks once for a fix. The retry counts in tokens and cost.
 3. **Log.** Tokens, list-price cost and latency are recorded for every case.
 4. **Evaluate.** A Markdown report shows accuracy, a per-class table, a confusion matrix, JSON validity and cost.
-5. **Export for Amazon Quick.** Results, a review queue and Quick Sight manifests are written to local files, or to S3.
-6. **Supervise in Quick.** A dashboard shows accuracy, cost and routing. A Space and chat agent grounded in the policy and the results explain each decision. A person works through the review queue.
+5. **Export for Amazon Quick.** Results, a review queue, a dashboard and a two-file Quick pack are written locally. S3 upload is optional.
+6. **Supervise in Quick.** A local MCP server lets the Quick desktop app read the results and start runs. A person works through the review queue and decides.
 
 ## Architecture
 
@@ -27,20 +27,21 @@ flowchart LR
     E --> T
     T --> V{valid JSON?}
     V -->|no, one retry| E
-    T --> R[results.csv]
-    R --> EV[eval report<br/>accuracy, confusion, cost]
-    R --> X[Quick export<br/>results, review_queue,<br/>manifests, policy]
-    X -->|--s3-bucket| S3[(Amazon S3)]
-    S3 --> QS[Quick Sight dataset<br/>and dashboard]
-    X -.->|upload by hand| SP
-    S3 -.-> SP[Quick Space<br/>policy + results + queue]
-    QS --> SP
-    SP --> AG[Quick chat agent<br/>explains each decision]
-    AG --> H((Human reviewer))
-    QS --> H
+    T --> R[results.csv + Quick export]
+    R --> EV[eval report]
+    R --> D[dashboard.html + PNG]
+    R --> QP[Quick pack<br/>xlsx + pdf]
+    R --> M[local MCP server<br/>dispute-triage mcp]
+    M <-->|stdio| QD[Quick desktop app<br/>local connector]
+    QP -.->|drag and drop, browser only| SP[Quick Space or chat]
+    R -.->|--s3-bucket| S3[(Amazon S3)]
+    S3 -.-> KB[Quick knowledge base<br/>Enterprise]
+    QD --> H((Human reviewer))
+    SP --> H
+    KB --> H
 ```
 
-Solid arrows are automatic. Dotted arrows are manual or optional. The dashboard and the S3 link need an Amazon Quick Enterprise account. A Free or Plus account can use the Space and the agent with uploaded files. See [docs/quick-setup.md](docs/quick-setup.md).
+Solid arrows are automatic. Dotted arrows are optional. The main Quick path is the local MCP server in the desktop app. The Quick pack is the browser fallback. The S3 knowledge base needs a Quick Enterprise account. See [Connect to Amazon Quick](#connect-to-amazon-quick).
 
 ## Quick start (no AWS needed)
 
@@ -55,6 +56,21 @@ dispute-triage run --mock
 ```
 
 `--mock` makes no AWS calls. A small rule script stands in for the model. It only proves the plumbing works. Mock results are not model results.
+
+## Connect to Amazon Quick
+
+Detailed steps for all three paths are in [docs/quick-setup.md](docs/quick-setup.md).
+
+1. **Free plan + desktop app (main path).** Run `dispute-triage quick-connect`, add the config as a local connector in the Quick desktop app, and Quick can read the results and start Ergo runs. No drag and drop.
+2. **Web only (fallback).** Drag the two-file Quick pack (`quick_pack.xlsx` and `dashboard.pdf`) into a Quick Space or chat.
+3. **Console Quick (advanced, optional).** Upload the export to S3 with `--s3-bucket` and connect the bucket to Quick. Needs a Quick Enterprise subscription.
+
+```bash
+dispute-triage run --mock
+dispute-triage quick-connect --write out/quick-mcp-config.json
+```
+
+Check your Quick plan before you rely on the desktop app. The pricing page lists desktop for Free, and the desktop FAQ lists it for Plus and up.
 
 ## Run it live
 
@@ -74,6 +90,9 @@ Defaults: Region `us-east-1`, model ID `us.amazon.ergo-1.0`, max tokens 8192.
 | `dispute-triage triage` | Decide each case. Write `out/results.csv` and the Quick export |
 | `dispute-triage eval` | Score a results CSV. Write `out/eval_report.md` |
 | `dispute-triage run` | Triage, then eval |
+| `dispute-triage dashboard` | Rebuild the dashboard and the Quick pack from existing runs |
+| `dispute-triage mcp` | Run the local MCP server (stdio) that the Quick desktop app connects to |
+| `dispute-triage quick-connect` | Print the MCP config for the Quick desktop app and copy it to the clipboard |
 | `dispute-triage generate-data` | Rewrite the synthetic cases and labels |
 
 Useful flags for `triage` and `run`:
@@ -86,7 +105,10 @@ Useful flags for `triage` and `run`:
 | `--workers N` | Parallel requests (default 1) |
 | `--review-threshold 0.7` | Confidence below this goes to the review queue |
 | `--export-dir` | Where the Quick export is written (default `out/export`) |
-| `--s3-bucket B --s3-prefix P` | Also upload the export to S3. Not allowed with `--mock` |
+| `--s3-bucket B --s3-prefix P` | Also upload the export and the Quick pack to S3, and write the manifests. Not allowed with `--mock` |
+| `--no-dashboard` | Skip the dashboard and the Quick pack |
+| `--no-png` | Skip the PNG charts |
+| `--open` | Open the Quick pack folder and the Quick page |
 | `--decisions a,b,c`, `--system "..."` | Use another set of outcomes or role text |
 | `--input`, `--policy`, `--output`, `--report` | File paths |
 
@@ -106,12 +128,17 @@ Two profiles are supported out of the box for cost: `us.amazon.ergo-1.0` and `gl
 results/run_id=<RUN_ID>/results.csv
 review_queue/run_id=<RUN_ID>/review_queue.csv
 summaries/run_id=<RUN_ID>/run_summary.json
-manifests/results_manifest.json
-manifests/review_queue_manifest.json
 policy/policy.md
+manifests/results_manifest.json          only with --s3-bucket
+manifests/review_queue_manifest.json     only with --s3-bucket
 ```
 
-Each folder holds one kind of CSV with the same columns in every run, because a Quick Sight manifest needs that. The files are UTF-8 CSV without a byte order mark. The export columns are listed in [docs/quick-setup.md](docs/quick-setup.md). The review queue holds cases with confidence below the threshold or with invalid output. If nothing is flagged, no queue file is written.
+Each folder holds one kind of CSV with the same columns in every run, because a Quick Sight manifest needs that. The files are UTF-8 CSV without a byte order mark. The review queue holds cases with confidence below the threshold or with invalid output. If nothing is flagged, no queue file is written.
+
+Each run also builds:
+
+- `out/dashboard/dashboard.html`, a single offline file (charts included, no internet needed), plus PNG copies in `out/dashboard/png/`.
+- `out/quick_pack/run_id=<RUN_ID>/` with two files: `quick_pack.xlsx` (sheets Results, Review queue, Summary, Policy) and `dashboard.pdf`.
 
 ## Sample output (MOCK, not Ergo)
 
@@ -151,7 +178,8 @@ The tool prints the cost of every run in the report. It is a list price estimate
 - The model reads the policy and decides. It does not run the checker. Two rules can overlap. The policy states the rule order in its "Rule order" section, and the checker uses the same order. Some mismatches can still come from wording that is open to reading, so read the mismatch list before blaming the model.
 - Ergo has no in-Region option. Requests from us-east-1 can be served in us-east-2.
 - Output is checked and repaired once. After that, a case falls back to `human_review` and is flagged as invalid.
-- Amazon Quick: dashboards and direct S3 access need an Enterprise account. The Free and Plus path uses file uploads. The Space is a copy of the files you uploaded.
+- Amazon Quick: Quick Sight dashboards and S3 knowledge bases need an Enterprise account. The desktop app connector and file uploads work on personal accounts. The Space is a copy of the files you uploaded.
+- The local MCP server only works while your computer is on and the desktop app is running. A run started from chat with `mock=false` calls Ergo and costs money. It is capped at 50 cases.
 - Reviewer decisions are not written back anywhere.
 - The mock mode only knows the five dispute decisions.
 
@@ -179,6 +207,10 @@ src/dispute_triage/
   schema.py     output schema and validator
   evaluate.py   metrics and the Markdown report
   export.py     Quick export, review queue, manifests, S3 upload
+  dashboard.py  offline HTML dashboard and PNG charts
+  quickpack.py  two-file Quick pack (xlsx + pdf)
+  mcp_server.py local MCP server for the Quick desktop app
+  quickconnect.py  MCP config for the Quick desktop app
   pricing.py    list prices
   config.py     defaults and environment variables
   datagen.py    synthetic cases    labels.py  rule-based labels

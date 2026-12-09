@@ -7,7 +7,8 @@ import logging
 import os
 import sys
 from datetime import datetime, timezone
-from typing import List, Optional, Sequence, Tuple
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from dispute_triage import __version__
 from dispute_triage.backends import (
@@ -48,7 +49,11 @@ def _add_triage_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--review-threshold", type=float, default=DEFAULT_REVIEW_THRESHOLD,
                    help="confidence below this goes to the review queue (default: %(default)s)")
     p.add_argument("--export-dir", default="out/export", help="local export folder for Amazon Quick (default: %(default)s)")
-    p.add_argument("--s3-bucket", help="also upload the export to this S3 bucket (not allowed with --mock)")
+    p.add_argument("--s3-bucket", help="also upload the export, manifests and Quick pack to this S3 bucket "
+                                      "(only useful with a console-provisioned Quick account; not allowed with --mock)")
+    p.add_argument("--no-dashboard", action="store_true", help="skip the HTML dashboard, the PNG charts and the Quick pack")
+    p.add_argument("--no-png", action="store_true", help="skip the PNG charts (the HTML dashboard and PDF are still made)")
+    p.add_argument("--open", action="store_true", help="open the Quick pack folder and the Amazon Quick sign-in page")
     p.add_argument("--s3-prefix", default=DEFAULT_PREFIX, help="S3 key prefix (default: %(default)s)")
 
 
@@ -73,6 +78,24 @@ def build_parser() -> argparse.ArgumentParser:
     r = sub.add_parser("run", help="triage, then eval")
     _add_triage_args(r)
     r.add_argument("--report", default="out/eval_report.md", help="Markdown report (default: %(default)s)")
+
+    d = sub.add_parser("dashboard", help="build the dashboard and Quick pack from runs already in the export folder")
+    d.add_argument("--export-dir", default="out/export", help="export folder with results/run_id=... (default: %(default)s)")
+    d.add_argument("--out-base", default=None, help="where dashboard/ and quick_pack/ go (default: the parent of --export-dir)")
+    d.add_argument("--policy", default="data/policy.md", help="policy text for the Quick pack (default: %(default)s)")
+    d.add_argument("--run-id", help="which run to show (default: the latest)")
+    d.add_argument("--no-png", action="store_true", help="skip the PNG charts")
+    d.add_argument("--open", action="store_true", help="open the Quick pack folder and the Amazon Quick sign-in page")
+
+    mc = sub.add_parser("mcp", help="run the local MCP server (stdio) for the Amazon Quick desktop app")
+    mc.add_argument("--export-dir", help="export folder with the runs (default out/export)")
+    mc.add_argument("--cases", help="cases CSV used by the run_triage tool (default data/disputes.csv)")
+    mc.add_argument("--policy", help="policy file (default data/policy.md)")
+
+    qc = sub.add_parser("quick-connect", help="print the MCP config for the Quick desktop app and copy it to the clipboard")
+    qc.add_argument("--export-dir", default="out/export", help="export folder the MCP server reads (default: %(default)s)")
+    qc.add_argument("--repo-dir", default=".", help="repo folder that holds data/ (default: current folder)")
+    qc.add_argument("--write", metavar="FILE", help="also save the config to FILE, for the Import option in Quick")
 
     g = sub.add_parser("generate-data", help="write the synthetic cases with rule-based labels")
     g.add_argument("--output", default="data/disputes.csv")
@@ -138,6 +161,7 @@ def cmd_triage(args: argparse.Namespace) -> Tuple[int, List[dict], str]:
         rows, policy, run_id, started.isoformat(timespec="seconds"),
         bucket=args.s3_bucket or "YOUR_BUCKET", prefix=args.s3_prefix,
         threshold=args.review_threshold,
+        include_manifests=bool(args.s3_bucket),
     )
     paths = write_local(files, args.export_dir)
     queue_n = sum(1 for k in files if k.startswith("review_queue/") and k.endswith(".csv"))
@@ -145,9 +169,22 @@ def cmd_triage(args: argparse.Namespace) -> Tuple[int, List[dict], str]:
     print(f"wrote Quick export ({len(paths)} files) to {args.export_dir}, run id {run_id}")
     print(f"review queue: {flagged} of {len(rows)} cases" + ("" if queue_n else " (no file written)"))
 
+    base = os.path.dirname(os.path.abspath(args.export_dir))
+    pack_files: Dict[str, bytes] = {}
+    if not args.no_dashboard:
+        try:
+            res = make_outputs(base, args.export_dir, policy, run_id, png=not args.no_png)
+            pack_files = res["pack_files"]
+            print_next_steps(res)
+            if args.open:
+                open_for_user(res["pack"]["dir"])
+        except Exception as e:  # the results are written. A dashboard problem must not lose them.
+            print(f"warning: dashboard or Quick pack failed: {e}", file=sys.stderr)
+
     if args.s3_bucket:
         import boto3
 
+        files.update(pack_files)
         client = boto3.client("s3", region_name=settings.region)
         try:
             uris = upload_s3(files, args.s3_bucket, args.s3_prefix, client)
@@ -185,10 +222,79 @@ def cmd_eval(results: str, report: str, limit: Optional[int], only: Optional[str
     return 0
 
 
+
+QUICK_URL = "https://aws.com/quick"
+
+
+def make_outputs(base: str, export_dir: str, policy: str, run_id: Optional[str], png: bool = True) -> Dict[str, object]:
+    """Build the HTML dashboard, PNG charts and the Quick pack for one run."""
+    from dispute_triage.dashboard import generate_dashboard, load_runs, pick_run
+    from dispute_triage.quickpack import build_quick_pack, pack_s3_files
+
+    dash = generate_dashboard(export_dir, out_dir=os.path.join(base, "dashboard"), run_id=run_id, png=png)
+    runs = load_runs(export_dir)
+    run = pick_run(runs, dash["run_id"])
+    pack = build_quick_pack(base, run, runs, policy)
+    return {"dashboard": dash, "pack": pack, "pack_files": pack_s3_files(pack, run.run_id)}
+
+
+def print_next_steps(res: Dict[str, object]) -> None:
+    dash = res["dashboard"]  # type: ignore[index]
+    pack = res["pack"]  # type: ignore[index]
+    print(f"wrote dashboard to {dash['html']}" + (f" and {len(dash['pngs'])} PNG charts" if dash["pngs"] else ""))
+    if dash["png_failed"]:
+        print("warning: PNG export failed for: " + ", ".join(dash["png_failed"]), file=sys.stderr)
+    print(f"Quick pack: {pack['dir']}")
+    print("Next step: drag both files (quick_pack.xlsx and dashboard.pdf) into your Quick Space.")
+
+
+def open_for_user(folder: str) -> None:
+    import webbrowser
+
+    try:
+        webbrowser.open(Path(os.path.abspath(folder)).as_uri())
+    except Exception as e:
+        print(f"warning: could not open the folder: {e}", file=sys.stderr)
+    try:
+        webbrowser.open(QUICK_URL)
+    except Exception as e:
+        print(f"warning: could not open {QUICK_URL}: {e}", file=sys.stderr)
+
+
+def cmd_dashboard(args: argparse.Namespace) -> int:
+    export_dir = args.export_dir
+    base = args.out_base or os.path.dirname(os.path.abspath(export_dir))
+    policy = ""
+    if os.path.exists(args.policy):
+        with open(args.policy, encoding="utf-8") as f:
+            policy = f.read()
+    try:
+        res = make_outputs(base, export_dir, policy, args.run_id, png=not args.no_png)
+    except (FileNotFoundError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print_next_steps(res)
+    if args.open:
+        open_for_user(res["pack"]["dir"])  # type: ignore[index]
+    return 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr)
     args = build_parser().parse_args(argv)
 
+    if args.command == "mcp":
+        from dispute_triage.mcp_server import serve
+
+        serve(args.export_dir, args.cases, args.policy)
+        return 0
+    if args.command == "quick-connect":
+        from dispute_triage.quickconnect import quick_connect
+
+        quick_connect(args.repo_dir, args.export_dir, write_to=args.write)
+        return 0
+    if args.command == "dashboard":
+        return cmd_dashboard(args)
     if args.command == "generate-data":
         rows = write_csv(args.output, args.count, args.seed)
         print(f"wrote {len(rows)} synthetic disputes with labels to {args.output}")

@@ -5,8 +5,10 @@ Layout under one prefix (the same keys are used on disk and in S3):
   results/run_id=<RUN_ID>/results.csv           one row per case, one file per run
   review_queue/run_id=<RUN_ID>/review_queue.csv cases a person should look at
   summaries/run_id=<RUN_ID>/run_summary.json    totals for the run
-  manifests/results_manifest.json               Quick Sight manifest for results/
-  manifests/review_queue_manifest.json          Quick Sight manifest for review_queue/
+  manifests/results_manifest.json               Quick Sight manifest for results/ (only with --s3-bucket)
+  manifests/review_queue_manifest.json          Quick Sight manifest for review_queue/ (only with --s3-bucket)
+  quick_pack/run_id=<RUN_ID>/quick_pack.xlsx    the two Quick pack files, only uploaded to S3 with --s3-bucket
+  quick_pack/run_id=<RUN_ID>/dashboard.pdf      (locally they live in out/quick_pack/<run_id>/)
   policy/policy.md                              the policy used, for a Quick Space
 
 Each folder holds one kind of file with the same columns in every run, because a
@@ -129,8 +131,12 @@ def build_export(
     bucket: str = "YOUR_BUCKET",
     prefix: str = DEFAULT_PREFIX,
     threshold: float = DEFAULT_REVIEW_THRESHOLD,
+    include_manifests: bool = False,
 ) -> Dict[str, bytes]:
-    """Return {relative key: file bytes} for one run."""
+    """Return {relative key: file bytes} for one run.
+
+    Quick Sight manifests are only written when include_manifests is True (the S3 / Enterprise path).
+    """
     cols = case_columns(rows)
     out_fields, queue_fields = export_fields(cols), review_fields(cols)
     export_rows: List[Dict[str, Any]] = []
@@ -167,10 +173,11 @@ def build_export(
     files: Dict[str, bytes] = {
         f"results/run_id={run_id}/results.csv": _csv_bytes(out_fields, export_rows),
         f"summaries/run_id={run_id}/run_summary.json": (json.dumps(summary, indent=2) + "\n").encode("utf-8"),
-        "manifests/results_manifest.json": (json.dumps(build_manifest(bucket, prefix, "results"), indent=2) + "\n").encode("utf-8"),
-        "manifests/review_queue_manifest.json": (json.dumps(build_manifest(bucket, prefix, "review_queue"), indent=2) + "\n").encode("utf-8"),
         "policy/policy.md": policy_text.encode("utf-8"),
     }
+    if include_manifests:
+        files["manifests/results_manifest.json"] = (json.dumps(build_manifest(bucket, prefix, "results"), indent=2) + "\n").encode("utf-8")
+        files["manifests/review_queue_manifest.json"] = (json.dumps(build_manifest(bucket, prefix, "review_queue"), indent=2) + "\n").encode("utf-8")
     # No file when nothing is flagged. A header-only file adds nothing for the dashboard.
     if review_rows:
         files[f"review_queue/run_id={run_id}/review_queue.csv"] = _csv_bytes(queue_fields, review_rows)
@@ -190,7 +197,10 @@ def write_local(files: Mapping[str, bytes], out_dir: str) -> List[str]:
     return written
 
 
-_CONTENT_TYPES = {".csv": "text/csv", ".json": "application/json", ".md": "text/markdown"}
+_CONTENT_TYPES = {
+    ".csv": "text/csv", ".json": "application/json", ".md": "text/markdown", ".pdf": "application/pdf",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
 
 
 def upload_s3(files: Mapping[str, bytes], bucket: str, prefix: str, client: Any) -> List[str]:

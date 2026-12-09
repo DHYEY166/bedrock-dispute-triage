@@ -82,7 +82,7 @@ Notes on this policy:
 - The Converse API needs the `bedrock:InvokeModel` action. Streaming is not used here, so `InvokeModelWithResponseStream` is not needed.
 - When a policy names a cross-Region inference profile, it must also name the foundation model in each Region the profile can route to. That is why both us-east-1 and us-east-2 are listed.
 - The Region-less ARN (`arn:aws:bedrock:::foundation-model/amazon.ergo-1.0`) is only needed for the global profile. Delete it and the global profile line if you only use `us.amazon.ergo-1.0`.
-- The S3 statements are only needed for the Amazon Quick export. Delete them if you skip it.
+- The S3 statements are only needed for the S3 export used by Path 3 in [quick-setup.md](quick-setup.md) (console Quick). Paths 1 and 2 work with local files. Delete the S3 statements if you skip Path 3.
 
 Create and attach it:
 
@@ -141,7 +141,7 @@ If you see an error, use the table in the README.
 
 ## 8. Full run, with the S3 export for Amazon Quick
 
-Skip this step if you only want local files.
+Skip this step if you only want local files. It is only needed for Path 3 (console Quick) in [quick-setup.md](quick-setup.md).
 
 1. Create a private bucket in us-east-1. Use the console, or: `aws s3 mb s3://BUCKET --region us-east-1`
 2. Make sure the policy from step 3 names this bucket.

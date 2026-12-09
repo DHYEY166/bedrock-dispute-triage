@@ -57,10 +57,11 @@ def test_layout_and_columns():
         f"results/run_id={RUN_ID}/results.csv",
         f"review_queue/run_id={RUN_ID}/review_queue.csv",
         f"summaries/run_id={RUN_ID}/run_summary.json",
-        "manifests/results_manifest.json",
-        "manifests/review_queue_manifest.json",
         "policy/policy.md",
     }
+    with_manifests = build_export(ROWS, "policy text", RUN_ID, TS, bucket="b", prefix="p", include_manifests=True)
+    assert "manifests/results_manifest.json" in with_manifests
+    assert "manifests/review_queue_manifest.json" in with_manifests
     results = parse(files[f"results/run_id={RUN_ID}/results.csv"])
     assert list(results[0].keys()) == export_fields(case_columns(ROWS))
     assert "dispute_id" in results[0] and "label" in results[0]

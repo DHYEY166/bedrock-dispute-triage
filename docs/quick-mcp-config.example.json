@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "dispute-triage": {
+      "command": "/absolute/path/to/repo/.venv/bin/python",
+      "args": ["-m", "dispute_triage.mcp_server"],
+      "env": {
+        "DISPUTE_TRIAGE_EXPORT_DIR": "/absolute/path/to/repo/out/export",
+        "DISPUTE_TRIAGE_CASES": "/absolute/path/to/repo/data/disputes.csv",
+        "DISPUTE_TRIAGE_POLICY": "/absolute/path/to/repo/data/policy.md"
+      }
+    }
+  }
+}

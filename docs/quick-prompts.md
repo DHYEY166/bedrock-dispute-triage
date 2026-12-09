@@ -1,6 +1,19 @@
 # Prompts for the Amazon Quick agent
 
-Use these in the `Dispute supervisor` chat agent from [quick-setup.md](quick-setup.md), after you upload a run into the Space. The data is synthetic.
+Use these in Quick chat after you connect with one of the three paths in [quick-setup.md](quick-setup.md). With the desktop app connector (Path 1), Quick calls the dispute-triage tools itself. With the Quick pack (Path 2) or S3 (Path 3), it reads the files. The data is synthetic.
+
+## With the desktop app connector (Path 1)
+
+| Prompt | Check it with |
+| --- | --- |
+| "Use the dispute-triage tools. Summarize the latest run." | `out/eval_report.md` |
+| "List the review queue for the latest run, highest amount first." | `review_queue.csv` for that run |
+| "Explain case D-1005. Which policy rules matched, and which one decided?" | The rule order in `policy.md` |
+| "Show me the policy rule order." | The "Rule order" section in `policy.md` |
+| "List all runs. Did accuracy change between them?" | The `run_summary.json` files |
+| "Start a mock triage run with 5 cases and summarize it." | The new run appears in `list_runs`. Mock runs cost nothing |
+
+A live run from chat (`mock=false`) calls Ergo and costs money. Start with a small limit.
 
 Quick helps you read the results. It does not replace checking them. Each prompt has a way to check the answer by hand.
 

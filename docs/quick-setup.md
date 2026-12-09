@@ -2,250 +2,337 @@
 
 Ergo decides. People supervise in Amazon Quick.
 
-This guide connects the triage output to AWS Quick. The CLI writes a folder layout that Quick can read (see the README, "Export for Amazon Quick"). You then build a dashboard, a Space with a chat agent, and a review step for low confidence cases.
+This guide connects the triage results to AWS Quick (older name: Amazon Quick Suite). There are three ways. Pick one.
 
-Names to know. AWS Quick is the product. Older docs and blog posts call it Amazon Quick Suite. Amazon Quick Sight is now a feature inside Quick. The menu labels in the console and in the docs differ a little between account types and over time. Where I know of two labels, I list both. Use the one you see.
-
-## 1. Pick the path that matches your Quick account
-
-What you can use depends on how the Quick account was created. This table comes from the AWS Quick docs.
-
-| Feature | Free, Plus, Max account (sign up at aws.com/quick) | Enterprise account (created in the AWS Console) |
+| Path | One line | Needs |
 | --- | --- | --- |
-| Chat, chat agents, Spaces, Flows, Research | Yes | Yes |
-| Upload files into a Space (CSV, MD, JSON and more) | Yes | Yes |
-| Quick Sight dashboards and analytics | No. Enterprise only | Yes |
-| Read S3 directly (Quick Sight datasets, S3 knowledge base) | No. Enterprise only | Yes |
-| Quick Automate | No. Enterprise only | Yes |
+| **1. Free plan + desktop app** (main path) | Run `dispute-triage quick-connect`, add the config in the Quick desktop app, and Quick can read the results and start Ergo runs. No drag and drop. | The Quick desktop app |
+| **2. Web only** (fallback) | Drag the two-file Quick pack into a Quick Space or chat. | Any Quick account in the browser |
+| **3. Console Quick** (advanced, optional) | Upload the export to S3 and connect the bucket to Quick. | A Quick account created in the AWS Console with an Enterprise subscription |
 
-Path A works on any account. You upload the exported files by hand. Path B needs an Enterprise account. It reads the export straight from S3 and adds the dashboard.
+Menu labels differ a little between account types and over time. Where the docs use two labels, both are listed. Use the one you see.
 
-A new Enterprise subscription starts with a free 30 day trial for up to 25 users. After 30 days, an account with an AWS account starts being billed. Read the current pricing page before you subscribe: https://aws.amazon.com/quick/pricing/
+## Which files the tool writes
 
-## 2. What the export contains
-
-After `dispute-triage run` you have this folder (locally under `out/export/`, and in S3 if you used `--s3-bucket`):
+After `dispute-triage run` you have these under `out/`:
 
 ```text
-dispute-triage/
-  results/run_id=<RUN_ID>/results.csv            one row per case
-  review_queue/run_id=<RUN_ID>/review_queue.csv  cases a person should check
-  summaries/run_id=<RUN_ID>/run_summary.json     totals for the run
-  manifests/results_manifest.json                Quick Sight manifest for results/
-  manifests/review_queue_manifest.json           Quick Sight manifest for review_queue/
-  policy/policy.md                               the policy the model was given
+out/
+  results.csv                              one row per case
+  eval_report.md                           accuracy, confusion matrix, cost
+  export/                                  the Quick export
+    results/run_id=<RUN_ID>/results.csv
+    review_queue/run_id=<RUN_ID>/review_queue.csv
+    summaries/run_id=<RUN_ID>/run_summary.json
+    policy/policy.md
+    manifests/                             only with --s3-bucket (Path 3)
+  dashboard/
+    dashboard.html                         offline dashboard, opens in a browser
+    png/*.png                              PNG copies of the key charts
+  quick_pack/run_id=<RUN_ID>/              the two-file pack (Path 2)
+    quick_pack.xlsx                        sheets: Results, Review queue, Summary, Policy
+    dashboard.pdf                          the dashboard as a PDF
 ```
 
-Why it looks like this:
+- Path 1 reads `out/export/` through a small local MCP server. You do not move files.
+- Path 2 uses the two files in `out/quick_pack/run_id=<RUN_ID>/`.
+- Path 3 uses `out/export/` in S3, including the manifests.
 
-- A Quick Sight manifest points at a folder. Every file in one manifest must have the same format and the same columns. So each kind of file has its own folder.
-- The files are UTF-8 CSV without a byte order mark. Quick Sight does not support UTF-8 with a BOM.
-- Each run adds a new file. One dataset reads all runs, and `run_id` and `run_timestamp` tell them apart.
-- If no case was flagged, no review queue file is written for that run.
+To rebuild the dashboard and the pack from runs you already have, run `dispute-triage dashboard`.
 
-Columns in `results.csv` (the case columns come from your input CSV):
+Mock runs are marked MOCK in the files. They come from a rule script, not from Ergo. Use them to test the setup, not to quote results.
 
-| Column | Meaning |
+---
+
+## Path 1. Free plan + desktop app (main path)
+
+### Who it is for
+
+You use the Quick desktop app on your own computer. You want Quick to read the triage results directly, and to start new runs, without uploading files by hand.
+
+### Prerequisites
+
+- This repo is installed in a virtual environment (`pip install -e ".[dev]"`), from the same terminal you will use for `quick-connect`.
+- At least one run exists. `dispute-triage run --mock` is enough to test.
+- The AWS Quick desktop app is installed and you are signed in. Requirements from the docs: macOS 12 or later on Apple Silicon, or Windows 10 64-bit or later. Download links are on the desktop getting started page (see Sources).
+- A Quick account. See the note on plans below.
+
+**Note on plans.** The AWS Quick pricing page lists "Quick on your desktop" for the Free plan. The desktop FAQ says the desktop app is available on Plus, Professional and Enterprise, and that new sign-ups get 30 days of Plus. The two pages do not agree, so check your plan before you rely on it: in Quick, choose your username, then **Manage account**, then **Plan and billing**.
+
+### Steps
+
+1. Make a run, if you have none:
+
+   ```bash
+   dispute-triage run --mock
+   ```
+
+2. Build the connector config:
+
+   ```bash
+   dispute-triage quick-connect --write out/quick-mcp-config.json
+   ```
+
+   The command prints a JSON config with absolute paths, copies it to the clipboard if a clipboard tool is found (`pbcopy`, `clip`, `wl-copy`, `xclip` or `xsel`), and saves it to `out/quick-mcp-config.json`. It does not change any Quick settings. The config looks like this. An example with placeholder paths is in [quick-mcp-config.example.json](quick-mcp-config.example.json). Use quick-connect to get yours with real paths.
+
+   ```json
+   {
+     "mcpServers": {
+       "dispute-triage": {
+         "command": "/absolute/path/to/.venv/bin/python",
+         "args": ["-m", "dispute_triage.mcp_server"],
+         "env": {
+           "DISPUTE_TRIAGE_EXPORT_DIR": "/absolute/path/to/repo/out/export",
+           "DISPUTE_TRIAGE_CASES": "/absolute/path/to/repo/data/disputes.csv",
+           "DISPUTE_TRIAGE_POLICY": "/absolute/path/to/repo/data/policy.md"
+         }
+       }
+     }
+   }
+   ```
+
+3. In the Quick desktop app, go to **Customize**, then the **Connectors** tab. Choose **Create**, then **Local connector**. A dialog opens with three connection types: **Local**, **Import** and **Remote**.
+
+4. Add the server in one of two ways.
+
+   - **Import**: choose **Import**. In **Config file path**, enter the absolute path of `out/quick-mcp-config.json`. Quick scans the file and finds the `dispute-triage` server.
+   - **Local**: choose **Local** and fill in the fields from the JSON:
+     - **Name**: `dispute-triage`
+     - **Command**: the `command` value (the Python in your virtual environment)
+     - **Arguments**: `-m dispute_triage.mcp_server`
+     - **Environment variables**: choose **+ Add variable** and add the three `DISPUTE_TRIAGE_*` variables with their values
+     - **Timeout (seconds)**: leave the default (30), or raise it if the server is slow to start
+
+   The docs describe Import as loading a configuration file by its path. They do not describe a box where you paste JSON, so use the saved file.
+
+5. Save the connector.
+
+### The tools
+
+The server gives Quick seven tools:
+
+| Tool | What it does |
 | --- | --- |
-| run_id, run_timestamp | Which run, and when (UTC, ISO 8601) |
-| backend, model_id | `bedrock` and the profile ID. Mock runs say `mock` |
-| dispute_id and the other case columns | The case as given |
-| decision, confidence, policy_clause, reason, missing_info | The model output |
-| label | The synthetic answer, if the input had one |
-| is_correct | 1 if decision equals label, 0 if not, blank if no label |
-| valid_json, repaired, attempts | Output checks. `repaired` is 1 if the retry was used |
-| input_tokens, output_tokens, cost_usd, latency_ms | Per case, including the retry |
-| needs_review, review_reason | 1 and why (`low_confidence`, `invalid_output`) |
+| `get_latest_run_summary` | Accuracy, JSON validity, review queue size, cost and latency of the latest run |
+| `list_runs` | All runs in the export folder |
+| `list_review_queue` | Cases flagged for a person (low confidence or invalid output). Optional `run_id` and `limit` |
+| `get_case` | One case by id, for example D-1001 |
+| `explain_case` | The case, the model decision, and the policy rules that matched, in rule order |
+| `get_policy` | The full policy text, including the rule order |
+| `run_triage` | Starts a new run. `limit` (default 3, capped at 50). `mock` is true by default. `mock=false` calls Ergo and costs money |
 
-The review threshold is `--review-threshold` (default 0.7). A case goes to the queue if its confidence is below the threshold, or if its output was invalid after the retry.
+All tools only read, except `run_triage`, which writes a new run.
 
-Never load mock runs into a shared dashboard. The CLI refuses to upload them. If you copy local mock files by hand, filter them out with `backend`.
+### Check it worked
 
-## 3. Path A: Spaces and a chat agent (any Quick account)
-
-### 3.1 Sign up
-
-1. Go to https://aws.com/quick and choose **Sign up for free**.
-2. Enter your email and name, verify the email, and finish. New accounts get 30 days of Plus at no cost.
-
-### 3.2 Create a Space
-
-1. In Quick, choose **Spaces** in the left navigation, then **Create space**.
-2. Enter a name, for example `Dispute Ops`, and a short description.
-3. Choose **Add knowledge**, then **File uploads**.
-4. Upload these files from your run:
-   - `policy/policy.md`
-   - `results/run_id=.../results.csv`
-   - `review_queue/run_id=.../review_queue.csv` (if it exists)
-   - `summaries/run_id=.../run_summary.json` (optional)
-5. Wait until each file shows **Ready**. **Text ready** means the text can be queried but images and tables are still processing.
-
-Space files are a copy. When you do a new run, upload the new files and remove the old ones, or the agent will mix runs.
-
-Limits from the docs: .csv, .md and .json are supported file types. Uploads are limited to 50 MB for these types. A Space can hold up to 10,000 files.
-
-### 3.3 Create a chat agent for the supervisor
-
-The docs show two menu paths. Use the one you see.
-
-- Chat agents path: choose **Chat agents** in the left navigation, then **Create chat agent**, then **Skip** to open the builder.
-- Agents path: choose **Customize**, then the **Agents** tab, then **Create**, then **From chat**.
-
-Then:
-
-1. Set the name to `Dispute supervisor`.
-2. Paste the instructions below into **Instructions**.
-3. Under the knowledge sources (the **Capabilities** tab in the Agents path), link the `Dispute Ops` Space.
-4. Test it in chat, then publish it (**Launch chat agent** or **Publish**, depending on the screen).
-
-Instructions to paste:
+Ask in the Quick desktop chat:
 
 ```text
-You help a human supervisor review card dispute decisions that an AI model made.
-The data is synthetic. It is a demo for a fictional bank.
-
-Sources:
-- policy.md is the rulebook. Cite the clause ids (P1 to P9) when you explain.
-- results.csv has one row per case with the model decision, confidence, reason, label, tokens, cost and latency.
-- review_queue.csv lists the cases flagged for a person.
-
-Rules:
-- Only use the files in the Space. Never invent a case, a number or a clause.
-- When you give counts, say which file and which run_id you used.
-- If a question needs data you do not have, say so.
-- When asked to review a case, give: the case id, the model decision, the clause it cited, whether the policy supports that decision, and what is missing. Say "I agree" or "I disagree" and why.
-- You advise. The human makes the final call. Do not say a case is approved or denied.
+Use the dispute-triage tools. Summarize the latest run.
 ```
 
-Starter prompts are in [quick-prompts.md](quick-prompts.md).
+You should see the run id, the number of cases, accuracy and the review queue size. Compare them with `out/eval_report.md`. If they match, the connection works.
 
-### 3.4 The review step
+You can also test the server without Quick:
 
-1. Ask the agent: "List the cases in the review queue, highest amount first."
-2. For each case, ask: "Review D-1xxx against the policy. Do you agree with the model decision?"
-3. Open the case row in `results.csv` and check the agent against the policy yourself.
-4. Record your decision in your own system. This repo does not write reviewer decisions back.
+```bash
+dispute-triage mcp
+```
 
-### 3.5 Optional: a Flow for a daily review brief
+It waits for input on standard input. That is normal. Press Ctrl+C to stop.
 
-Flows are multi-step workflows that you describe in chat. A flow can take a file as an input.
+### Example prompts
 
-1. Choose **Customize**, then **Flows**, then **Create**.
-2. Describe it in chat, for example: "Take a review queue CSV as input. Count the cases by review reason. List the five highest amounts. Write a short brief for the team lead."
-3. Review the flow Quick builds, refine it in chat, and test it. A test run takes real actions, so read the steps first.
-4. Publish it when you are happy.
+```text
+List the review queue for the latest run, highest amount first.
+Explain case D-1005. Which policy rule decided it?
+Which cases in the review queue did the model route differently from the label?
+Show me the policy rule order.
+Start a mock triage run with 5 cases and summarize it.
+```
 
-## 4. Path B: Enterprise account, S3 and a dashboard
+More prompts are in [quick-prompts.md](quick-prompts.md).
 
-### 4.1 Create the Quick account in the AWS Console
+Before a live run from chat (`mock=false`), make sure your AWS credentials work in the terminal, and remember that it costs money. Start with a small limit.
 
-1. Sign in to the AWS Management Console and open Quick (under **Analytics**, or search for Quick).
-2. Enter a unique account name and a notification email.
-3. Choose the Region for your initial SPICE storage. Use us-east-1 to keep it simple.
-4. Choose an authentication method, review, and choose **Create account**.
-5. Choose **Go to Quick** when it finishes.
+### Optional: let Quick index the local output folder
 
-The person who signs up needs the right IAM permissions. See "IAM policy examples for Quick" in the docs if the sign-up is blocked.
+The desktop app can give Quick access to a folder on your computer. This is optional. The connector already reads the results.
 
-### 4.2 Let Quick read your bucket
+1. In the desktop app, open **Customize**, then the **Knowledge** tab, and add the folder, for example the repo's `out/` folder.
+2. Choose the folder to open its details pane, then the **Settings** tab.
+3. Turn on **Allow full file context for enhanced searching** if you also want to search these files from the web. This uploads the folder's files to a Space in your Quick account. Leave it off to keep the files on your computer only.
+4. To pick up new files now, choose **Sync now** on the **Details** tab.
 
-1. In Quick, open your profile menu and choose **Manage account** (some docs say **Manage Quick Sight**).
-2. Choose **Permissions**, then **AWS resources** (some docs say **Security & permissions**, then **Manage** under Quick Sight access to AWS services).
-3. Select **Amazon S3**, then **Select S3 buckets**.
-4. Tick your bucket, then **Finish** and **Save**.
+### Troubleshooting
 
-This lets the Quick service role read the bucket. If Quick later says it cannot read the files, this is the first place to look. If the bucket uses a KMS key, the Quick service role also needs kms:Decrypt on the key (see the S3 administrator setup page in the docs).
+| Problem | What to check |
+| --- | --- |
+| Quick cannot start the server | The **Command** must be the Python in the virtual environment where the repo is installed. Test it in a terminal: `<command> -m dispute_triage.mcp_server` should wait, not fail |
+| `No module named dispute_triage` | Install the repo in that environment: `pip install -e .` |
+| Tools answer "no runs" | Run `dispute-triage run --mock` once. Check that `DISPUTE_TRIAGE_EXPORT_DIR` points at `out/export` |
+| Server times out | Raise **Timeout (seconds)** in the connector (5 to 300, default 30) |
+| Import finds nothing | Check the config file path. It must be the absolute path of a JSON file with an `mcpServers` object |
+| The desktop app is not in your plan | See the note on plans above. Use Path 2 |
 
-### 4.3 Create a dataset from the manifest
+The docs list these checks for local MCP servers: verify the command and that the executable is installed, check argument formatting, raise the timeout, and verify environment variables.
 
-The manifest in the export has your bucket name only if you ran with `--s3-bucket`. Check that `manifests/results_manifest.json` shows `s3://<your bucket>/dispute-triage/results/`.
+---
 
-1. On the Quick start page, choose **Data**.
-2. Choose **Create**, then **New dataset**.
-3. Choose the Amazon S3 icon, then **Next**.
-4. Enter a **Data source name**, for example `dispute-triage-results`.
-5. For the manifest, choose **URL** and enter the S3 URL of `manifests/results_manifest.json` (copy it from the S3 console object properties). Or choose **Upload** and pick the local file.
-6. Choose **Connect**.
-7. Choose **Edit/Preview data**. Check these field types:
-   - `run_timestamp` is a Date.
-   - `confidence`, `cost_usd`, `latency_ms`, `is_correct`, `needs_review`, `input_tokens`, `output_tokens` are numbers.
-   Fix any that are wrong.
-8. Save and publish the dataset. S3 data is imported into SPICE.
+## Path 2. Web only (fallback)
 
-You need an Author or Admin role in Quick to create datasets and dashboards.
+### Who it is for
 
-To pick up a new run: open the dataset, choose the **Refresh** tab, then **Refresh now**, keep **Full refresh**, and choose **Existing manifest**. You can also set a refresh schedule on the same tab.
+You use Quick in the browser and do not have the desktop app. You upload files by hand.
 
-### 4.4 Build the dashboard
+### Prerequisites
 
-Create an analysis from the dataset, then add these visuals. Use a filter on `backend` to exclude `mock`. Use a filter on `run_id` to look at one run.
+- A Quick account. Sign up at https://aws.com/quick.
+- A run. `dispute-triage run --mock` or a live run.
 
-| Visual | Type | Fields | What it shows |
-| --- | --- | --- | --- |
-| Accuracy | KPI | is_correct, aggregate: Average | Share of labeled cases where the model matched the label |
-| Total cost | KPI | cost_usd, aggregate: Sum | List price cost for the filtered runs |
-| Cost per run | Bar chart | X: run_id. Value: cost_usd, Sum | Cost trend between runs |
-| Routing mix | Donut or pie chart | Group: decision. Value: dispute_id, Count | How cases were routed |
-| Confusion matrix | Pivot table | Rows: label. Columns: decision. Value: dispute_id, Count | Where the model disagrees with the label |
-| Latency | KPI | latency_ms, aggregate: Average | Average time per case |
-| Review queue | Table | dispute_id, amount_usd, decision, confidence, policy_clause, review_reason. Filter: needs_review equals 1 | The cases a person should check |
+### Steps
 
-To publish:
+1. Make the run and the pack:
 
-1. Choose **Share**, then **Publish dashboard**.
-2. Enter a name, for example `Dispute triage supervision`, and choose **Publish dashboard**.
-3. Optionally share it with other users in your Quick account.
+   ```bash
+   dispute-triage run --mock
+   ```
 
-Quick Sight also lets you create a Topic for natural language questions on the dataset. That needs an Author Pro role. It is optional.
+   At the end the tool prints `Quick pack: out/quick_pack/run_id=<RUN_ID>`. Add `--open` to open that folder and the Quick page.
 
-### 4.5 Ground a Space and agent in the dashboard and the policy
+2. Open the pack folder. It has exactly two files:
+   - `quick_pack.xlsx`: sheets Results, Review queue, Summary and Policy
+   - `dashboard.pdf`: the dashboard as a PDF
 
-1. Create the Space as in 3.2. Upload `policy/policy.md`.
-2. In **Add knowledge**, also add the published dashboard.
-3. Create the chat agent as in 3.3 and link this Space.
+3. Put them in a Space:
+   1. In Quick, choose **Spaces** in the left navigation, then **Create space**.
+   2. Enter a name, for example `Dispute Ops`.
+   3. Choose **Add knowledge**, then **File uploads**.
+   4. Add `quick_pack.xlsx` and `dashboard.pdf`.
+   5. Wait until each file shows **Ready**. **Text ready** means the text can be queried but images and tables are still processing.
 
-Optional, Enterprise only: an S3 knowledge base can index files in your bucket instead of manual uploads. It needs the bucket access from 4.2 and the Enterprise subscription. Point it at the `policy/` and `review_queue/` prefixes. Prefix filters are case-sensitive. Decide about document-level access control lists before you create it, because you cannot change that later.
+   Or drop them into a chat: when you start a new conversation, upload files or drag and drop them into the conversation. A chat is fine for a quick look. A Space keeps the files for later and can be shared.
 
-### 4.6 The review step
+### Size limits
 
-Same as 3.4. The dashboard table gives the supervisor the list. The agent explains each case against the policy. The supervisor decides.
+| Where | Limit |
+| --- | --- |
+| Space upload | 50 MB for most file types, including XLSX. 500 MB for PDF, Word and PowerPoint |
+| Chat attachment, spreadsheet (.csv, .xls, .xlsx) | 10 MB |
+| Chat attachment, other supported formats | 50 MB |
+| Chat | Up to 20 files at one time |
 
-## 5. What to screenshot for a blog post
+The pack files are small (the mock pack is well under 1 MB), so both limits are fine for this demo.
 
-- The dashboard with accuracy, routing mix and cost.
-- The confusion matrix pivot table.
-- The agent explaining one review queue case with a policy clause.
-- The same agent after a second run, when you ask why accuracy changed.
+### Check it worked
 
-## 6. Not covered, on purpose
+Open the Space and ask:
 
-I could not confirm these in the AWS docs, so I left them out. Do not claim them without checking.
+```text
+How many cases are in the review queue? List them.
+```
 
-- Writing reviewer decisions back from Quick to S3 or to a case system.
-- Parquet files in Quick Sight. The Quick Sight docs list CSV, TSV, JSON and XLSX for file data, so this repo exports CSV.
-- Quick Automate calling Ergo through a Bedrock connector. The docs describe custom agents in Quick Automate, but this repo does not test it, and Quick Automate is Enterprise only.
-- Quick Research on this data.
-- Exact prices for Quick Enterprise. Read the pricing page.
+Compare the answer with the Review queue sheet in `quick_pack.xlsx`.
+
+### Example prompts
+
+```text
+Summarize the Summary sheet. What is the accuracy?
+Which policy clauses are cited most often in the Results sheet?
+Review D-1005 against the Policy sheet. Do you agree with the decision?
+```
+
+### Troubleshooting
+
+| Problem | What to check |
+| --- | --- |
+| File rejected | File type and size. XLSX and PDF are supported in Spaces |
+| Answers mix old and new runs | A Space keeps a copy of what you uploaded. Remove old packs after a new run |
+| Numbers look wrong | The file may still be processing. Wait for **Ready** |
+
+---
+
+## Path 3. Console Quick, connect S3 (advanced, optional)
+
+### Who it is for
+
+Your Quick account was created in the AWS Console and has an Enterprise subscription. You want Quick to read the export from S3 without manual uploads, and you may want a Quick Sight dataset.
+
+The docs list an **AWS Quick Enterprise subscription** as a prerequisite for the S3 integration. Personal accounts created at aws.com/quick do not connect S3. Use Path 1 or Path 2 there.
+
+### Prerequisites
+
+- An S3 bucket in the **same Region** as your Quick Region.
+- An admin in Quick who can change **Permissions**.
+- The export uploaded to S3:
+
+  ```bash
+  dispute-triage run --s3-bucket BUCKET
+  ```
+
+  This uploads the export under `s3://BUCKET/dispute-triage/` and the Quick pack under `s3://BUCKET/dispute-triage/quick_pack/run_id=<RUN_ID>/`. It also writes the manifests in `out/export/manifests/`. Mock runs are never uploaded.
+
+### Steps
+
+1. **Check the service role permissions.** The Quick service role needs these on the bucket:
+   - `s3:GetObject`
+   - `s3:ListBucket`
+   - `s3:GetBucketLocation`
+   - `s3:GetObjectVersion`
+   - `s3:ListBucketVersions`
+
+   If the bucket uses a KMS key, the role also needs `kms:Decrypt` and `kms:DescribeKey` on the key.
+
+2. **Let Quick use the bucket.** In the Quick admin console, under **Permissions**, choose **AWS resources**. Under **Allow access and autodiscovery for these resources**, select **Amazon S3**. Choose **Select S3 buckets**, tick your bucket, and choose **Finish**.
+
+3. **Create the knowledge base.**
+   1. In the Quick console, choose **Knowledge**.
+   2. Under **Amazon S3**, choose **Add** (the plus button).
+   3. On **Connect S3 bucket**, choose **+ Add account** to connect a new bucket. Set **S3 bucket location** to **Quick Suite instance account**, and enter the **S3 bucket URL**.
+   4. Choose **Next**. Quick validates the connection.
+   5. On **Create knowledge base**, enter a name. Under **Content**, choose **Add specific content** and enter the prefixes you want, for example `dispute-triage/results/`, `dispute-triage/review_queue/` and `dispute-triage/policy/`. Prefix filters are case-sensitive.
+   6. Choose **Create**. The data sync starts automatically. Decide about document-level ACLs before you create it, because you cannot change that later.
+
+4. **Optional: a Quick Sight dataset from the manifest.**
+   1. Check that `manifests/results_manifest.json` shows your bucket.
+   2. On the Quick start page, choose **Data**, then **Create**, then **New dataset**.
+   3. Choose the Amazon S3 icon, then **Next**.
+   4. Enter a data source name. For the manifest, choose **URL** and enter the S3 URL of the manifest, or choose **Upload** and pick the local file.
+   5. Choose **Connect**, then check the field types in **Edit/Preview data**. Save the dataset.
+
+   Datasets and dashboards are Quick Sight features, which need an Enterprise account.
+
+### Check it worked
+
+Ask Quick a question that needs the files, for example "What does policy clause P3 say?". If it cites the policy, the knowledge base works. To pick up a new run, sync the knowledge base again.
+
+### Troubleshooting
+
+| Problem | What to check |
+| --- | --- |
+| Access error when connecting the bucket | Step 2, and the five S3 permissions on the service role. The bucket must be in the same Region as Quick |
+| Knowledge base has no files | The prefix. Prefix filters are case-sensitive |
+| New run not found | Sync the knowledge base, or refresh the dataset |
+
+---
+
+## Not covered, on purpose
+
+- Writing reviewer decisions back from Quick.
+- A hosted MCP server for the browser. Quick in the browser connects to remote MCP servers only, which need hosting and sign-in. This was left out on purpose.
 
 ## Sources
 
-- What is AWS Quick: https://docs.aws.amazon.com/quick/latest/userguide/what-is.html
-- Plans and which features need Enterprise: https://docs.aws.amazon.com/quick/latest/userguide/standalone-plans.html
-- Signing up at aws.com/quick: https://docs.aws.amazon.com/quick/latest/userguide/standalone-signup.html
-- Signing up through the AWS Console: https://docs.aws.amazon.com/quick/latest/userguide/signing-up.html
+- Local connectors (desktop, Local and Import): https://docs.aws.amazon.com/quick/latest/userguide/local-connectors.html
+- AWS Quick on desktop, getting started (requirements, downloads, sign-in): https://docs.aws.amazon.com/quick/latest/userguide/getting-started-desktop.html
+- Desktop troubleshooting (MCP server checks): https://docs.aws.amazon.com/quick/latest/userguide/desktop-troubleshooting.html
+- Knowledge and local folder access: https://docs.aws.amazon.com/quick/latest/userguide/knowledge.html
+- Plans (Free, Plus, Max, Enterprise): https://docs.aws.amazon.com/quick/latest/userguide/standalone-plans.html
+- Pricing: https://aws.amazon.com/quick/pricing/
 - Spaces (file types, limits): https://docs.aws.amazon.com/quick/latest/userguide/working-with-spaces.html
 - Creating a space: https://docs.aws.amazon.com/quick/latest/userguide/creating-spaces.html
-- Create and configure agents: https://docs.aws.amazon.com/quick/latest/userguide/custom-agents.html
-- Create a chat agent walkthrough (Spaces and Chat agents menus): https://aws.amazon.com/blogs/machine-learning/build-an-enterprise-observability-solution-for-amazon-quick/
-- Flows: https://docs.aws.amazon.com/quick/latest/userguide/working-with-flows.html
+- Chat file uploads (10 MB spreadsheet limit): https://docs.aws.amazon.com/quick/latest/userguide/working-with-chat-desktop.html
+- Amazon S3 integration (Enterprise prerequisite): https://docs.aws.amazon.com/quick/latest/userguide/s3-integration.html
+- S3 administrator setup (bucket access, IAM permissions): https://docs.aws.amazon.com/quick/latest/userguide/s3-admin-setup.html
+- Set up and manage S3 integration (knowledge base steps): https://docs.aws.amazon.com/quick/latest/userguide/s3-setup-manage.html
 - Creating Amazon S3 datasets: https://docs.aws.amazon.com/quick/latest/userguide/create-a-data-set-s3-procedure.html
-- Manifest file format: https://docs.aws.amazon.com/quick/latest/userguide/supported-manifest-file-format.html
-- Supported data sources and file formats: https://docs.aws.amazon.com/quick/latest/userguide/supported-data-sources.html
-- Refreshing SPICE data: https://docs.aws.amazon.com/quick/latest/userguide/refreshing-imported-data.html
-- Authorize Quick Sight to read S3 buckets: https://repost.aws/knowledge-center/quick-sight-access-issues-s3
-- Publish a dashboard: https://aws.amazon.com/blogs/big-data/power-operational-insights-with-amazon-quicksight/
-- Quick Sight user roles: https://docs.aws.amazon.com/quicksight/latest/APIReference/API_RegisterUser.html
-- Amazon S3 integration and knowledge bases: https://docs.aws.amazon.com/quick/latest/userguide/s3-integration.html
-- S3 administrator setup (bucket access, KMS): https://docs.aws.amazon.com/quick/latest/userguide/s3-admin-setup.html
-- Data source quotas: https://docs.aws.amazon.com/quick/latest/userguide/data-source-limits.html
-- Quick pricing: https://aws.amazon.com/quick/pricing/

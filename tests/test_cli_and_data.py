@@ -29,7 +29,7 @@ def test_mock_end_to_end(tmp_path, capsys):
     report = (tmp_path / "report.md").read_text(encoding="utf-8")
     assert "MOCK RUN" in report and "## Confusion matrix" in report
     assert list((tmp_path / "export" / "results").glob("run_id=*/results.csv"))
-    assert list((tmp_path / "export" / "manifests").glob("*.json"))
+    assert not (tmp_path / "export" / "manifests").exists()  # manifests only with --s3-bucket
     assert "accuracy:" in capsys.readouterr().out
 
 
