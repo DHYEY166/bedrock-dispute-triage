@@ -228,6 +228,50 @@ dispute-triage run --input data/refunds.csv --policy data/refund_policy.md \
 
 The same pipeline then gives you the report, the review queue and the Quick export.
 
+## Policy rules config
+
+The rules P1 to P9 and their order are written in `data/policy_rules.yaml`. `src/dispute_triage/policy_engine.py` reads that file, so a policy change is a YAML edit, not a code change. The engine is not wired into the triage run yet.
+
+The file has two top level keys:
+
+- `rules`: one entry per rule, with `id`, `description`, `outcome` and `conditions`.
+- `order`: the rule ids in the order they are applied. The first rule whose conditions are all true decides the case. This is the "Rule order" section of `data/policy.md`.
+
+A condition is `{fact: <column>, op: <operator>, value: <value>}`. All conditions of a rule must be true. A rule with no conditions always matches, so it is the default (P7).
+
+| Operator | Meaning |
+| --- | --- |
+| `eq`, `ne` | text is equal or not equal, ignoring upper and lower case |
+| `lt`, `lte`, `gt`, `gte` | number comparison |
+| `in`, `not_in` | the fact is, or is not, one of a list of values |
+
+Example, P2:
+
+```yaml
+  - id: P2
+    description: "Small amounts: if the amount is under 100 USD and the customer has 0 prior disputes in the last 90 days, issue auto_credit."
+    outcome: auto_credit
+    conditions:
+      - {fact: amount_usd, op: lt, value: 100}
+      - {fact: prior_disputes_90d, op: eq, value: 0}
+```
+
+The engine has three functions:
+
+- `load_rules()` reads and checks the file. A bad file raises `PolicyConfigError` with a message that names the problem.
+- `decide(facts, rules)` returns the decision, the rule that decided, and every rule that matched.
+- `check(model_decision, facts, rules)` compares a model decision with the rules. If they agree the route is `accept`. If not, the route is `human_review`.
+
+### How to change a rule or add one
+
+Follow test-driven development, so the tests come from the policy text and not from the code:
+
+1. Update the policy text in `data/policy.md` first, or write the new text.
+2. Write tests in `tests/test_policy_engine.py` from that text alone: the normal case, the edge values (for example 99.99 vs 100) and cases where the rule clashes with other rules. Commit the tests while they fail.
+3. Change `data/policy_rules.yaml`: the rule, and `order` if the order changes. Do not edit the tests to make them pass.
+4. Run all tests with `python -m pytest -q`. Old tests must still pass, because a new rule can change how older rules apply.
+5. A person reviews the change before it is used.
+
 ## Repo layout
 
 ```text
