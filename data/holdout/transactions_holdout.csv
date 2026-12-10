@@ -1,0 +1,35 @@
+transaction_id,dispute_id,merchant_id,merchant,mcc,mcc_name,amount_usd,transaction_date,days_since_transaction,auth_method,three_ds_authenticated,chip_used,device_country,ip_country,delivery_confirmed,merchant_evidence
+T-2001,H-2001,M-101,Brightwave Electronics,5732,Electronics stores,99.99,2026-11-01,30,3-D Secure,True,no,US,US,True,none provided
+T-2002,H-2002,M-101,Brightwave Electronics,5732,Electronics stores,100.00,2026-11-01,30,3-D Secure,True,no,US,US,True,none provided
+T-2003,H-2003,M-102,Harbor Pantry,5411,Grocery stores and supermarkets,45.00,2026-08-03,120,3-D Secure,True,no,US,US,True,none provided
+T-2004,H-2004,M-102,Harbor Pantry,5411,Grocery stores and supermarkets,45.00,2026-08-02,121,3-D Secure,True,no,US,US,True,none provided
+T-2005,H-2005,M-104,StreamLeaf,5815,"Digital goods: media, books, movies, music",350.00,2026-11-06,25,3-D Secure,True,no,US,US,True,none provided
+T-2006,H-2006,M-104,StreamLeaf,5815,"Digital goods: media, books, movies, music",350.00,2026-11-06,25,3-D Secure,True,no,US,US,True,none provided
+T-2007,H-2007,M-101,Brightwave Electronics,5732,Electronics stores,999.99,2026-11-17,14,3-D Secure,True,no,US,US,False,none provided
+T-2008,H-2008,M-101,Brightwave Electronics,5732,Electronics stores,1000.00,2026-11-17,14,3-D Secure,True,no,US,US,False,none provided
+T-2009,H-2009,M-103,TrailMate Travel,4722,Travel agencies and tour operators,999.99,2026-11-21,10,3-D Secure,True,no,US,US,True,none provided
+T-2010,H-2010,M-103,TrailMate Travel,4722,Travel agencies and tour operators,1000.00,2026-11-21,10,3-D Secure,True,no,US,US,True,none provided
+T-2011,H-2011,M-104,StreamLeaf,5815,"Digital goods: media, books, movies, music",75.00,2026-06-24,160,card on file,False,no,US,RO,False,none provided
+T-2012,H-2012,M-102,Harbor Pantry,5411,Grocery stores and supermarkets,25.00,2026-11-23,8,3-D Secure,True,no,US,US,True,none provided
+T-2013,H-2013,M-101,Brightwave Electronics,5732,Electronics stores,210.00,2026-11-16,15,3-D Secure,True,no,US,US,False,refund already issued by merchant
+T-2014,H-2014,M-102,Harbor Pantry,5411,Grocery stores and supermarkets,65.00,2026-11-22,9,3-D Secure,True,no,US,US,True,signed delivery proof attached
+T-2015,H-2015,M-101,Brightwave Electronics,5732,Electronics stores,4200.00,2026-11-25,6,manual entry,False,no,US,RO,False,none provided
+T-2016,H-2016,M-104,StreamLeaf,5815,"Digital goods: media, books, movies, music",40.00,2026-11-11,20,3-D Secure,True,no,US,US,False,none provided
+T-2017,H-2017,M-105,Fixwell Home Services,7699,Repair shops and related services,130.00,2026-07-14,140,3-D Secure,True,no,US,US,True,refund already issued by merchant
+T-2018,H-2018,M-101,Brightwave Electronics,5732,Electronics stores,34.50,2026-11-19,12,3-D Secure,True,no,US,US,True,none provided
+T-2019,H-2019,M-101,Brightwave Electronics,5732,Electronics stores,340.00,2026-11-19,12,3-D Secure,True,no,US,US,True,none provided
+T-2020,H-2020,M-101,Brightwave Electronics,5732,Electronics stores,260.00,2026-11-13,18,3-D Secure,True,no,US,US,True,none provided
+T-2021,H-2021,M-101,Brightwave Electronics,5732,Electronics stores,410.00,2026-11-09,22,3-D Secure,True,no,US,US,True,carrier tracking shows delivered
+T-2022,H-2022,M-101,Brightwave Electronics,5732,Electronics stores,520.00,2026-11-09,22,3-D Secure,True,no,US,US,True,"delivery signed for by J. Ramos at the front desk, signature image attached"
+T-2023,H-2023,M-104,StreamLeaf,5815,"Digital goods: media, books, movies, music",150.00,2026-11-01,30,card on file,False,no,US,RO,False,none provided
+T-2024,H-2024,M-102,Harbor Pantry,5411,Grocery stores and supermarkets,72.00,2026-11-15,16,3-D Secure,True,no,US,US,True,none provided
+T-2025,H-2025,M-104,StreamLeaf,5815,"Digital goods: media, books, movies, music",180.00,2026-10-22,40,3-D Secure,True,no,US,US,True,"refund pending, to be processed in 5 business days"
+T-2026,H-2026,M-101,Brightwave Electronics,5732,Electronics stores,300.00,2026-11-20,11,3-D Secure,True,no,US,US,False,signed delivery proof attached
+T-2027,H-2027,M-103,TrailMate Travel,4722,Travel agencies and tour operators,640.00,2026-11-24,7,3-D Secure,True,no,US,US,True,none provided
+T-2028,H-2028,M-103,TrailMate Travel,4722,Travel agencies and tour operators,180.00,2026-11-22,9,3-D Secure,True,no,US,US,True,none provided
+T-2029,H-2029,M-104,StreamLeaf,5815,"Digital goods: media, books, movies, music",55.00,2026-11-21,10,card on file,False,no,US,RO,False,none provided
+T-2030,H-2030,M-101,Brightwave Electronics,5732,Electronics stores,780.00,2026-11-12,19,3-D Secure,True,no,US,US,True,none provided
+T-2031,H-2031,M-105,Fixwell Home Services,7699,Repair shops and related services,230.00,2026-11-19,12,manual entry,False,no,US,RO,False,none provided
+T-2032,H-2032,M-102,Harbor Pantry,5411,Grocery stores and supermarkets,18.50,2026-11-26,5,3-D Secure,True,no,US,US,True,none provided
+T-2033,H-2033,M-104,StreamLeaf,5815,"Digital goods: media, books, movies, music",49.00,2026-11-11,20,3-D Secure,True,no,US,US,True,refund already issued by merchant
+T-2034,H-2034,M-103,TrailMate Travel,4722,Travel agencies and tour operators,1850.00,2026-11-06,25,3-D Secure,True,no,US,US,False,none provided
