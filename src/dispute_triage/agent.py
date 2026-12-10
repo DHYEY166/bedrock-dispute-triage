@@ -275,7 +275,7 @@ def agent_result_to_row(case, res: AgentResult, backend, tools_on: bool = True):
 
 
 def run_agent_triage(backend, policy, cases, store, max_tool_turns=DEFAULT_MAX_TOOL_TURNS, workers=1,
-                     decisions=None, system=AGENT_SYSTEM, traces=None):
+                     decisions=None, system=AGENT_SYSTEM, traces=None, checker=None, raw_log=None):
     from concurrent.futures import ThreadPoolExecutor
 
     def one(case):

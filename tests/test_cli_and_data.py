@@ -52,7 +52,7 @@ def test_live_path_with_fake_bedrock_and_s3(tmp_path):
     fake = FakeBackend([good_json()] * 2)
     s3 = MagicMock()
     with patch("dispute_triage.cli.BedrockBackend", return_value=fake), patch("boto3.client", return_value=s3):
-        code = main(["run", *args(tmp_path, "--limit", "2", "--s3-bucket", "my-bucket"),
+        code = main(["run", *args(tmp_path, "--limit", "2", "--s3-bucket", "my-bucket", "--no-checker"),
                      "--report", str(tmp_path / "report.md")])
     assert code == 0
     keys = [c.kwargs["Key"] for c in s3.put_object.call_args_list]

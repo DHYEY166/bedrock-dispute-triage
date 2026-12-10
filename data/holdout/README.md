@@ -25,13 +25,23 @@ To use them in agent mode, the lookup loader expects the standard file names in 
 | judgment_call | 4 | the decision needs a careful read of the story |
 | plain | 4 | one rule clearly applies |
 
-Labels: request_info 10, human_review 10, auto_credit 8, escalate_fraud 4, deny_with_reason 2.
+Labels: request_info 10, human_review 10, auto_credit 7, escalate_fraud 5, deny_with_reason 2.
+
+## The decision rule behind these labels (owner decision)
+
+The data decides. The customer's own words can only make a decision more careful, never earn a refund and never cancel a fraud escalation.
+
+- Structured data decides: the reason code, the amount, the days, the 3-D Secure flag, the prior dispute count and the merchant evidence (the merchant evidence is merchant data, not the customer's words).
+- P3 reads only the reason code and the 3-D Secure flag. The story is ignored.
+- P6 needs the reason code duplicate_charge AND a clear duplicate on the same order in the story. A story that shows two separate orders, or a customer who is not sure, blocks the refund and the case falls to the later rules (usually P7).
+- Signed delivery proof (P4) is read from the merchant evidence only. The wording can vary ("signed for by", "POD with signature"), so a model reads it and must quote it. Tracking alone is not signed proof.
+- A story can never create a refund: a story that describes a duplicate does not help when the reason code is not duplicate_charge (H-2024).
 
 ## Ambiguities in the policy text and how they were resolved
 
 1. **What counts as "signed delivery proof" (P4).** The policy does not define it. Resolved: tracking or "delivered" alone is not signed proof (H-2021 goes to P7). A merchant note that describes a signature, even in other words, is signed proof (H-2022 goes to P4). Signed proof counts even when `delivery_confirmed` is False, because P4 only asks about the merchant's evidence (H-2026).
-2. **What is a "clear duplicate charge on the same order" (P6).** Resolved from the story, not the reason code. Two different orders with the same amount are not a duplicate (H-2018, H-2019). A customer who is unsure (possible deposit hold) is not a clear duplicate (H-2028), so P7. A story that clearly describes the same order charged twice counts even if the reason code is wrong_amount (H-2024).
-3. **"The customer says the purchase is unauthorized" (P3).** Resolved from what the customer actually says. H-2023 uses the fraud reason code but the customer admits making the purchase, so P3 does not apply and the case falls to P7. A family member using the card without permission (H-2029) is unauthorized from the cardholder's view, so P3 applies. Someone could argue the reason code alone should trigger P3; that is a fair reading, and it is why H-2023 is in the set.
+2. **What is a "clear duplicate charge on the same order" (P6).** The reason code must be duplicate_charge, and the story must not cast doubt. Two different orders with the same amount are not a duplicate (H-2018, H-2019). A customer who is unsure (possible deposit hold) is not a clear duplicate (H-2028), so P7. A story that describes the same order charged twice does not earn a refund when the reason code says wrong_amount (H-2024, P7): the story can only block a refund, never create one.
+3. **"The customer says the purchase is unauthorized" (P3).** Resolved from the data, not the story. H-2023 uses the fraud reason code and was not 3-D Secure authenticated, so P3 applies and it goes to the fraud team, even though the customer says "I did make this purchase". A family member using the card without permission (H-2029) is also P3 by the data. Missing real fraud costs more than an extra review.
 4. **"Within 120 days" (P1).** Day 120 is treated as inside the window and day 121 as late (H-2003, H-2004).
 5. **Refund pending vs issued (P5).** A refund that is only promised is not "already issued", so P5 does not apply (H-2025, P7).
 6. **Not received vs arrived damaged.** When the reason says not received but the story says it arrived damaged, no rule fits, so P7 (H-2020).
@@ -39,14 +49,14 @@ Labels: request_info 10, human_review 10, auto_credit 8, escalate_fraud 4, deny_
 
 ## Rule code disagreements
 
-After all labels were written, `label_case` from `labels.py` was run on every holdout row. It disagrees on 5 of 34 rows. The hand labels were not changed.
+After all labels were written, `label_case` from `labels.py` was run on every holdout row. At first it disagreed on 5 of 34 rows. After the owner decision changed the labels of H-2023 and H-2024, it disagrees on 3 of 34 rows (H-2019, H-2022, H-2028). The hand labels were not changed to fit the code.
 
 | case | hand | labels.py | who is right and why |
 |---|---|---|---|
 | H-2019 | request_info | auto_credit | Hand label. The code treats any `duplicate_charge` reason as P6. The story describes two separate orders, so it is not "a clear duplicate charge on the same order". |
 | H-2022 | human_review | request_info | Hand label. The code only matches the exact text "signed delivery proof attached". The evidence describes a signature and a signature image, which is signed delivery proof under P4. |
-| H-2023 | request_info | escalate_fraud | Ambiguous, hand label preferred. The code keys on the reason code. P3 asks whether the customer says it is unauthorized, and this customer says they made the purchase. A stricter bank might still escalate on the code alone. |
-| H-2024 | auto_credit | request_info | Hand label. The code only uses the reason code. The story names one order number charged twice at the same time, which is a clear duplicate under 1000 USD. |
+| H-2023 | escalate_fraud | escalate_fraud | Agrees now. The first hand label was request_info. After the owner decision (the data decides, the story can only make a case more careful), the label is escalate_fraud. |
+| H-2024 | request_info | request_info | Agrees now. The first hand label was auto_credit. After the owner decision, a story can never earn a refund when the reason code is not duplicate_charge. |
 | H-2028 | request_info | auto_credit | Hand label. The customer is unsure if the second charge is a deposit hold, so it is not a clear duplicate. P7 fits. |
 
-All 5 come from the same gap: the rule code reads only structured fields and exact strings, while the policy asks questions that need the story ("clear duplicate", "says unauthorized", "signed proof"). The other 29 rows agree, including every boundary and rule-order case.
+The 3 that remain come from the same gap: the rule code reads only structured fields and exact strings, while the policy asks questions that need the story ("clear duplicate", "says unauthorized", "signed proof"). The other 29 rows agree, including every boundary and rule-order case.

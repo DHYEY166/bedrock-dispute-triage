@@ -213,8 +213,14 @@ def run_triage(
     on_row: Optional[Callable[[Dict[str, Any]], None]] = None,
     decisions: Optional[Sequence[str]] = None,
     system: str = SYSTEM,
+    checker: Optional[Any] = None,
+    raw_log: Optional[Any] = None,
 ) -> List[Dict[str, Any]]:
-    """Triage every case. Rows come back in input order. A FatalBackendError stops the run."""
+    """Triage every case. Rows come back in input order. A FatalBackendError stops the run.
+
+    checker: a policy_engine.RuleSet. When given, facts are extracted after the decision and the
+    rules check it (not built yet). raw_log: a raw_log.RawLog (not built yet).
+    """
 
     def one(case: Dict[str, Any]) -> Dict[str, Any]:
         res = triage_case(backend, policy, case, price_override, decisions, system)

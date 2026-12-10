@@ -37,7 +37,7 @@ log = logging.getLogger("dispute_triage")
 
 
 def _add_triage_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--input", default="data/disputes.csv", help="cases CSV (default: %(default)s)")
+    p.add_argument("--input", "--cases", dest="input", default="data/disputes.csv", help="cases CSV (default: %(default)s)")
     p.add_argument("--policy", default="data/policy.md", help="policy text (default: %(default)s)")
     p.add_argument("--output", default="out/results.csv", help="results CSV (default: %(default)s)")
     p.add_argument("--limit", type=int, help="only the first N cases (cheap smoke test)")
@@ -54,6 +54,9 @@ def _add_triage_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--max-tool-turns", type=int, default=DEFAULT_MAX_TOOL_TURNS,
                    help="max rounds of lookup tool calls per case in agent mode (default: %(default)s)")
     p.add_argument("--data-dir", default="data", help="folder with the synthetic lookup tables (default: %(default)s)")
+    p.add_argument("--no-checker", action="store_true",
+                   help="do not extract facts or check the decision against the policy rules (old behavior)")
+    p.add_argument("--no-raw-log", action="store_true", help="do not save the raw model replies to out/raw_replies/")
     p.add_argument("--review-threshold", type=float, default=DEFAULT_REVIEW_THRESHOLD,
                    help="confidence below this goes to the review queue (default: %(default)s)")
     p.add_argument("--export-dir", default="out/export", help="local export folder for Amazon Quick (default: %(default)s)")

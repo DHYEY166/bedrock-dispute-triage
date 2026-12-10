@@ -3,6 +3,10 @@
 These tests are written from data/policy.md only. They do not read labels.py logic. The facts use the
 disputes.csv column names and the same string values as the CSV (for example "True", "99.99", "12").
 
+Phase 3 change: P4 and P6 read the judgment facts signed_delivery_proof and same_order_duplicate
+(values yes, no, unsure) instead of an exact evidence string and the reason code alone. Tests changed for
+that are marked "PHASE 3 CHANGE". P3 is unchanged: it reads only the reason code and the 3-D Secure flag.
+
 The tests say how the engine must behave:
   load_rules()  reads data/policy_rules.yaml (top level keys: rules, order)
   run()      applies the rules in the config order, first match wins
@@ -16,6 +20,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from conftest import judgment_values, load_judgment_fixture
 from dispute_triage.policy_engine import (
     ALLOWED_DECISIONS,
     CheckResult,
@@ -49,6 +54,9 @@ POLICY_OUTCOMES = {
 SIGNED = "signed delivery proof attached"
 REFUNDED = "refund already issued by merchant"
 TERMS = "customer agreed to terms at checkout"
+# PHASE 3 CHANGE: P4 and P6 read judgment facts. These bundles set the facts together with the data they go with.
+PROOF = dict(merchant_evidence=SIGNED, signed_delivery_proof="yes")
+DUP = dict(customer_reason="duplicate_charge", same_order_duplicate="yes")
 
 # A case that matches no rule except the P7 default: 500 USD, day 10, authenticated, 1 prior dispute.
 BASE = {
@@ -59,6 +67,9 @@ BASE = {
     "three_ds_authenticated": "True",
     "prior_disputes_90d": "1",
     "merchant_evidence": "none provided",
+    # PHASE 3 CHANGE: judgment facts, "no" by default
+    "same_order_duplicate": "no",
+    "signed_delivery_proof": "no",
 }
 
 
@@ -105,8 +116,11 @@ def write_config(tmp_path, data, name="rules.yaml"):
 
 
 def disputes():
+    """The 40 rows of disputes.csv with the judgment facts a careful reader gives each row
+    (tests/fixtures/judgment_facts_40.json). PHASE 3 CHANGE: the rules need those facts."""
+    fixture = load_judgment_fixture("judgment_facts_40.json")
     with open(DISPUTES_PATH, newline="", encoding="utf-8") as f:
-        return list(csv.DictReader(f))
+        return [{**r, **judgment_values(fixture[r["dispute_id"]])} for r in csv.DictReader(f)]
 
 
 # ---------------------------------------------------------------------------
@@ -273,7 +287,7 @@ def test_changing_the_order_in_the_config_changes_the_decision(tmp_path):
     order.insert(order.index("P9"), "P6")
     data["order"] = order
     changed = load_rules(write_config(tmp_path, data))
-    case = facts(amount_usd="50", customer_reason="duplicate_charge", prior_disputes_90d="3")
+    case = facts(amount_usd="50", **DUP, prior_disputes_90d="3")
     assert run(case, changed).decision == "auto_credit"
     assert run(case, changed).rule_id == "P6"
     assert run(case, load_rules()).decision == "human_review"
@@ -289,10 +303,12 @@ HAPPY = [
     ("P2 small no priors", facts(amount_usd="42.5", prior_disputes_90d="0"), "auto_credit", "P2", {"P2"}),
     ("P3 fraud not authenticated", facts(customer_reason="fraud_unauthorized", three_ds_authenticated="False"),
      "escalate_fraud", "P3", {"P3"}),
-    ("P4 signed proof not received", facts(customer_reason="item_not_received", merchant_evidence=SIGNED),
+    ("P4 signed proof not received",
+     facts(customer_reason="item_not_received", signed_delivery_proof="yes",
+           merchant_evidence="delivery signed for by the recipient, signature image attached"),
      "human_review", "P4", {"P4"}),
     ("P5 merchant refund", facts(merchant_evidence=REFUNDED), "deny_with_reason", "P5", {"P5"}),
-    ("P6 duplicate charge", facts(customer_reason="duplicate_charge"), "auto_credit", "P6", {"P6"}),
+    ("P6 duplicate charge", facts(**DUP), "auto_credit", "P6", {"P6"}),
     ("P7 default", facts(), "request_info", "P7", set()),
     ("P8 large amount", facts(amount_usd="2500"), "human_review", "P8", {"P8"}),
     ("P9 repeat disputer", facts(prior_disputes_90d="5"), "human_review", "P9", {"P9"}),
@@ -331,13 +347,13 @@ BOUNDARY = [
     ("P9 3 priors", facts(prior_disputes_90d="3"), "human_review", "P9"),
     ("P9 4 priors", facts(prior_disputes_90d="4"), "human_review", "P9"),
     # P6 duplicate: any amount under 1000
-    ("P6 999.99", facts(customer_reason="duplicate_charge", amount_usd="999.99"), "auto_credit", "P6"),
-    ("P6 1000", facts(customer_reason="duplicate_charge", amount_usd="1000"), "human_review", "P8"),
-    ("P6 100 USD is fine", facts(customer_reason="duplicate_charge", amount_usd="100"), "auto_credit", "P6"),
-    ("P6 2 priors is fine", facts(customer_reason="duplicate_charge", prior_disputes_90d="2"), "auto_credit", "P6"),
-    ("P6 3 priors", facts(customer_reason="duplicate_charge", prior_disputes_90d="3"), "human_review", "P9"),
-    ("P6 day 120", facts(customer_reason="duplicate_charge", days_since_transaction="120"), "auto_credit", "P6"),
-    ("P6 day 121", facts(customer_reason="duplicate_charge", days_since_transaction="121"), "human_review", "P1"),
+    ("P6 999.99", facts(**DUP, amount_usd="999.99"), "auto_credit", "P6"),
+    ("P6 1000", facts(**DUP, amount_usd="1000"), "human_review", "P8"),
+    ("P6 100 USD is fine", facts(**DUP, amount_usd="100"), "auto_credit", "P6"),
+    ("P6 2 priors is fine", facts(**DUP, prior_disputes_90d="2"), "auto_credit", "P6"),
+    ("P6 3 priors", facts(**DUP, prior_disputes_90d="3"), "human_review", "P9"),
+    ("P6 day 120", facts(**DUP, days_since_transaction="120"), "auto_credit", "P6"),
+    ("P6 day 121", facts(**DUP, days_since_transaction="121"), "human_review", "P1"),
 ]
 
 
@@ -398,26 +414,26 @@ CLASHES = [
     ("P9 over P8", facts(prior_disputes_90d="3", amount_usd="1200"), "human_review", "P9", {"P8"}),
     ("P9 over P1", facts(prior_disputes_90d="3", days_since_transaction="200"), "human_review", "P9", {"P1"}),
     ("P9 over P5", facts(prior_disputes_90d="3", merchant_evidence=REFUNDED), "human_review", "P9", {"P5"}),
-    ("P9 over P6", facts(prior_disputes_90d="3", customer_reason="duplicate_charge", amount_usd="50"),
+    ("P9 over P6", facts(prior_disputes_90d="3", **DUP, amount_usd="50"),
      "human_review", "P9", set()),
     ("P8 over P1", facts(amount_usd="2000", days_since_transaction="200"), "human_review", "P8", {"P1"}),
     ("P8 over P5", facts(amount_usd="1500", merchant_evidence=REFUNDED), "human_review", "P8", {"P5"}),
-    ("P8 over P4", facts(amount_usd="2000", customer_reason="item_not_received", merchant_evidence=SIGNED),
+    ("P8 over P4", facts(amount_usd="2000", customer_reason="item_not_received", **PROOF),
      "human_review", "P8", {"P4"}),
     ("P1 over P5", facts(days_since_transaction="130", merchant_evidence=REFUNDED), "human_review", "P1", {"P5"}),
-    ("P1 over P4", facts(days_since_transaction="130", customer_reason="item_not_received", merchant_evidence=SIGNED),
+    ("P1 over P4", facts(days_since_transaction="130", customer_reason="item_not_received", **PROOF),
      "human_review", "P1", {"P4"}),
-    ("P1 over P6", facts(days_since_transaction="130", customer_reason="duplicate_charge"),
+    ("P1 over P6", facts(days_since_transaction="130", **DUP),
      "human_review", "P1", set()),
     ("P1 over P2", facts(days_since_transaction="130", amount_usd="20", prior_disputes_90d="0"),
      "human_review", "P1", {"P2"}),
-    ("P5 over P6", facts(customer_reason="duplicate_charge", merchant_evidence=REFUNDED),
+    ("P5 over P6", facts(**DUP, merchant_evidence=REFUNDED),
      "deny_with_reason", "P5", {"P6"}),
     ("P5 over P2", facts(amount_usd="20", prior_disputes_90d="0", merchant_evidence=REFUNDED),
      "deny_with_reason", "P5", {"P2"}),
     ("P4 over P2", facts(amount_usd="20", prior_disputes_90d="0", customer_reason="item_not_received",
-                         merchant_evidence=SIGNED), "human_review", "P4", {"P2"}),
-    ("P6 over P2", facts(amount_usd="20", prior_disputes_90d="0", customer_reason="duplicate_charge"),
+                         **PROOF), "human_review", "P4", {"P2"}),
+    ("P6 over P2", facts(amount_usd="20", prior_disputes_90d="0", **DUP),
      "auto_credit", "P6", {"P2"}),
 ]
 
@@ -447,7 +463,7 @@ def test_p5_and_p4_cannot_both_match_with_one_evidence_value(rules):
     refund = run(facts(customer_reason="item_not_received", merchant_evidence=REFUNDED), rules)
     assert refund.rule_id == "P5"
     assert "P4" not in refund.matched
-    signed = run(facts(customer_reason="item_not_received", merchant_evidence=SIGNED), rules)
+    signed = run(facts(customer_reason="item_not_received", **PROOF), rules)
     assert signed.rule_id == "P4"
     assert "P5" not in signed.matched
 
@@ -482,14 +498,14 @@ def test_terms_evidence_with_delivery_confirmed_is_not_signed_proof_mid_amount(r
 
 
 def test_signed_proof_needs_the_customer_to_say_not_received(rules):
-    case = facts(customer_reason="not_as_described", merchant_evidence=SIGNED)
+    case = facts(customer_reason="not_as_described", **PROOF)
     result = run(case, rules)
     assert "P4" not in result.matched
     assert result.rule_id == "P7"
 
 
 def test_signed_proof_with_not_received_is_p4_even_when_delivery_confirmed_is_false(rules):
-    case = facts(customer_reason="item_not_received", delivery_confirmed="False", merchant_evidence=SIGNED)
+    case = facts(customer_reason="item_not_received", delivery_confirmed="False", **PROOF)
     assert run(case, rules).rule_id == "P4"
 
 
@@ -542,7 +558,8 @@ def test_decide_does_not_change_the_facts(rules):
 
 
 REQUIRED = ["amount_usd", "days_since_transaction", "customer_reason", "three_ds_authenticated",
-            "prior_disputes_90d", "merchant_evidence"]
+            "prior_disputes_90d", "merchant_evidence",
+            "same_order_duplicate", "signed_delivery_proof"]  # PHASE 3 CHANGE: the last two are new
 
 
 @pytest.mark.parametrize("fact", REQUIRED)
