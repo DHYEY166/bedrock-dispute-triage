@@ -16,7 +16,9 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from dispute_triage.backends import FatalBackendError, TransientBackendError
-from dispute_triage.pricing import estimate_cost
+from dispute_triage.pricing import estimate_cost_with_cache
+from dispute_triage.triage import turn_usage
+from dispute_triage.usage import Usage
 from dispute_triage.schema import DECISIONS, SchemaError, validate_decision
 from dispute_triage.backends import TurnReply
 from dispute_triage.tools import LookupStore, run_tool, tool_specs
@@ -89,6 +91,10 @@ class AgentResult:
     tool_trace: List[Dict[str, Any]] = field(default_factory=list)
     tool_cap_hit: bool = False
     error: str = ""
+    uncached_input_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    usage_by_turn: List[Dict[str, Any]] = field(default_factory=list)
 
 
 def _is_test_double(backend: Any) -> bool:
@@ -125,6 +131,8 @@ def run_agent_case(
     model_turns = 0
     trace: List[Dict[str, Any]] = []
     tools_used: List[str] = []
+    usage_total = Usage()
+    usage_by_turn: List[Dict[str, Any]] = []
     decision: Optional[Dict[str, Any]] = None
     evidence: List[str] = []
     error = ""
@@ -148,6 +156,17 @@ def run_agent_case(
         in_tok += turn.input_tokens
         out_tok += turn.output_tokens
         latency += turn.latency_ms
+        u = turn_usage(turn)
+        usage_total = usage_total + u
+        usage_by_turn.append({
+            "model_turn": model_turns,
+            "input_tokens_total": u.input_tokens,
+            "uncached_input_tokens": u.uncached_input_tokens,
+            "cache_read_tokens": u.cache_read_tokens,
+            "cache_write_tokens": u.cache_write_tokens,
+            "output_tokens": u.output_tokens,
+            "raw_usage": u.raw,
+        })
 
         if turn.tool_uses:
             tool_turns += 1
@@ -197,13 +216,16 @@ def run_agent_case(
                 continue
             break
 
-    cost = estimate_cost(backend.model_id, in_tok, out_tok, price_override)
+    cost = estimate_cost_with_cache(backend.model_id, usage_total.uncached_input_tokens, usage_total.cache_read_tokens,
+                                    usage_total.cache_write_tokens, out_tok, price_override)
     tool_calls = sum(1 for t in trace if not (t["status"] == "error" and "tool turn limit" in str(t["output"].get("error", ""))))
     common = dict(
         attempts=model_turns, model_turns=model_turns, input_tokens=in_tok, output_tokens=out_tok, cost_usd=cost,
         latency_ms=latency if latency else (time.perf_counter() - t_start) * 1000,
         tool_calls=tool_calls, tool_turns=min(tool_turns, max_tool_turns + 1), tools_used=tools_used,
         tool_trace=trace, tool_cap_hit=cap_hit,
+        uncached_input_tokens=usage_total.uncached_input_tokens, cache_read_tokens=usage_total.cache_read_tokens,
+        cache_write_tokens=usage_total.cache_write_tokens, usage_by_turn=usage_by_turn,
     )
     if decision is None:
         return AgentResult(
@@ -237,6 +259,9 @@ def agent_result_to_row(case, res: AgentResult, backend, tools_on: bool = True):
         "error": res.error,
         "backend": backend.name,
         "model_id": backend.model_id,
+        "uncached_input_tokens": res.uncached_input_tokens,
+        "cache_read_tokens": res.cache_read_tokens,
+        "cache_write_tokens": res.cache_write_tokens,
         "tools_mode": "agent" if tools_on else "single_shot",
         "tool_calls": res.tool_calls,
         "tools_used": "; ".join(res.tools_used),
@@ -256,7 +281,7 @@ def run_agent_triage(backend, policy, cases, store, max_tool_turns=DEFAULT_MAX_T
     def one(case):
         res = run_agent_case(backend, policy, case, store, max_tool_turns, None, decisions, system)
         if traces is not None:
-            traces[str(case.get("dispute_id", ""))] = res.tool_trace
+            traces[str(case.get("dispute_id", ""))] = {"tool_calls": res.tool_trace, "usage_by_turn": res.usage_by_turn}
         row = agent_result_to_row(case, res, backend)
         log.info(
             "%s -> %s (%s) tools=%d [%s] tokens in/out=%d/%d cost=%s latency=%.0fms",

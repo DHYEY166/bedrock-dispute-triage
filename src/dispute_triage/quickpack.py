@@ -79,7 +79,8 @@ def _tool_trace_rows(run: Run) -> List[Dict[str, Any]]:
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     out: List[Dict[str, Any]] = []
-    for dispute_id, steps in data.get("traces", {}).items():
+    for dispute_id, entry in data.get("traces", {}).items():
+        steps = entry.get("tool_calls", []) if isinstance(entry, dict) else entry
         for st in steps:
             out.append({
                 "dispute_id": dispute_id,

@@ -13,7 +13,8 @@ from dispute_triage.backends import (
     Reply,
     TransientBackendError,
 )
-from dispute_triage.pricing import estimate_cost
+from dispute_triage.pricing import estimate_cost, estimate_cost_with_cache
+from dispute_triage.usage import Usage
 from dispute_triage.schema import DECISIONS, SchemaError, validate_decision
 
 log = logging.getLogger("dispute_triage")
@@ -25,6 +26,15 @@ SYSTEM = (
 
 # Used when a case cannot be decided. A person looks at it.
 FALLBACK_DECISION = "human_review"
+
+
+def turn_usage(reply: Any) -> Usage:
+    """Usage of one reply. Older or test replies without a usage object: treat input as uncached."""
+    u = getattr(reply, "usage", None)
+    if isinstance(u, Usage) and (u.input_tokens or u.output_tokens):
+        return u
+    return Usage(uncached_input_tokens=int(getattr(reply, "input_tokens", 0) or 0),
+                 output_tokens=int(getattr(reply, "output_tokens", 0) or 0))
 
 
 def build_prompt(policy: str, case: Dict[str, Any], decisions: Optional[Sequence[str]] = None) -> str:
@@ -84,6 +94,9 @@ class CaseResult:
     cost_usd: Optional[float]
     latency_ms: float
     error: str = ""
+    uncached_input_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
 
 def triage_case(
@@ -97,6 +110,7 @@ def triage_case(
     """Decide one case. One repair retry if the reply is not valid. Tokens and cost cover both calls."""
     messages: List[Message] = [{"role": "user", "text": build_prompt(policy, prompt_case(case), decisions)}]
     in_tok = out_tok = 0
+    usage_total = Usage()
     latency = 0.0
     attempts = 0
     error = ""
@@ -112,6 +126,7 @@ def triage_case(
             break
         in_tok += reply.input_tokens
         out_tok += reply.output_tokens
+        usage_total = usage_total + turn_usage(reply)
         latency += reply.latency_ms
         try:
             decision = validate_decision(extract_json(reply.text), decisions)
@@ -125,21 +140,24 @@ def triage_case(
                     {"role": "user", "text": build_repair_prompt(error)},
                 ]
 
-    cost = estimate_cost(backend.model_id, in_tok, out_tok, price_override)
+    cost = estimate_cost_with_cache(backend.model_id, usage_total.uncached_input_tokens, usage_total.cache_read_tokens,
+                                    usage_total.cache_write_tokens, out_tok, price_override)
+    cache_fields = dict(uncached_input_tokens=usage_total.uncached_input_tokens,
+                        cache_read_tokens=usage_total.cache_read_tokens, cache_write_tokens=usage_total.cache_write_tokens)
     if decision is None:
         return CaseResult(
             decision=FALLBACK_DECISION, confidence=None, policy_clause="",
             reason=f"triage error: {error}"[:200], missing_info=[],
             valid_json=False, repaired=False, attempts=attempts,
             input_tokens=in_tok, output_tokens=out_tok, cost_usd=cost,
-            latency_ms=latency, error=error[:200],
+            latency_ms=latency, error=error[:200], **cache_fields,
         )
     return CaseResult(
         decision=decision["decision"], confidence=decision["confidence"],
         policy_clause=decision["policy_clause"], reason=decision["reason"],
         missing_info=decision["missing_info"], valid_json=True, repaired=attempts > 1,
         attempts=attempts, input_tokens=in_tok, output_tokens=out_tok, cost_usd=cost,
-        latency_ms=latency,
+        latency_ms=latency, **cache_fields,
     )
 
 
@@ -147,6 +165,7 @@ RESULT_FIELDS = [
     "decision", "confidence", "policy_clause", "reason", "missing_info",
     "valid_json", "repaired", "attempts", "input_tokens", "output_tokens",
     "cost_usd", "latency_ms", "error", "backend", "model_id",
+    "uncached_input_tokens", "cache_read_tokens", "cache_write_tokens",
     "tools_mode", "tool_calls", "tools_used", "tool_turns", "evidence", "tool_cap_hit",
 ]
 
@@ -170,6 +189,9 @@ def result_to_row(case: Dict[str, Any], res: CaseResult, backend: Backend) -> Di
         "error": res.error,
         "backend": backend.name,
         "model_id": backend.model_id,
+        "uncached_input_tokens": res.uncached_input_tokens,
+        "cache_read_tokens": res.cache_read_tokens,
+        "cache_write_tokens": res.cache_write_tokens,
         "tools_mode": "single_shot",
         "tool_calls": 0,
         "tools_used": "",

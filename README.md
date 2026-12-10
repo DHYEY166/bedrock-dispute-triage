@@ -193,12 +193,12 @@ From us-east-1, the US profile routes to us-east-2. For the S3 export it also ne
 
 Ergo list prices per 1M tokens (Standard tier, from the [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)):
 
-| Profile | Input | Output |
-| --- | --- | --- |
-| `us.amazon.ergo-1.0` | 1.10 USD | 3.30 USD |
-| `global.amazon.ergo-1.0` | 1.00 USD | 3.00 USD |
+| Profile | Input | Output | Cache read | Cache write (TTL 30 mins) |
+| --- | --- | --- | --- | --- |
+| `us.amazon.ergo-1.0` | 1.10 USD | 3.30 USD | 0.033 USD | 1.375 USD |
+| `global.amazon.ergo-1.0` | 1.00 USD | 3.00 USD | 0.03 USD | 1.25 USD |
 
-The tool prints the cost of every run in the report. It is a list price estimate from the token counts that Bedrock returns. Check Cost Explorer or your bill for the real number. I have not measured a live run for this repo yet, so this README has no live cost figure.
+The tool prints the cost of every run in the report. It is a list price estimate from the token counts that Bedrock returns. Check Cost Explorer or your bill for the real number. **Prompt caching.** Amazon Ergo supports implicit prompt caching. When it applies, the Converse `usage.inputTokens` field counts only the input tokens that were not read from or written to the cache. The full input is `inputTokens + cacheReadInputTokens + cacheWriteInputTokens` ([prompt caching docs](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html)). The `input_tokens` column is this full input. The columns `uncached_input_tokens`, `cache_read_tokens` and `cache_write_tokens` show the split. Cost uses the separate cache read and cache write rates above. The raw usage of every model turn is saved in the tool trace file.
 
 ## Limits
 

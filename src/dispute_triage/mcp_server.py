@@ -91,6 +91,11 @@ def _summary(run: Run) -> Dict[str, Any]:
     }
 
 
+def _steps(entry: Any) -> List[Dict[str, Any]]:
+    """Tool calls of one case. New trace files store {tool_calls, usage_by_turn}; old ones a list."""
+    return entry.get("tool_calls", []) if isinstance(entry, dict) else list(entry or [])
+
+
 def build_server(store: Optional[Store] = None) -> Any:
     from mcp.server.mcpserver import MCPServer
 
@@ -203,9 +208,9 @@ def build_server(store: Optional[Store] = None) -> Any:
             with open(tpath, encoding="utf-8") as f:
                 traces = json.load(f).get("traces", {})
             result["tool_trace"] = [
-                {"case_id": cid, "tool_calls": len(steps),
+                {"case_id": cid, "tool_calls": len(_steps(steps)),
                  "tools": [{"tool": st.get("tool", ""), "input": st.get("input", {}),
-                             "status": st.get("status", "")} for st in steps]}
+                             "status": st.get("status", "")} for st in _steps(steps)]}
                 for cid, steps in traces.items()]
         result["requested_limit"] = limit
         result["cases_requested_after_cap"] = capped
@@ -227,9 +232,13 @@ def build_server(store: Optional[Store] = None) -> Any:
         if case_id:
             if case_id not in traces:
                 return {"run_id": run.run_id, "error": f"case {case_id} not in the tool trace"}
-            return {"run_id": run.run_id, "synthetic": True, "case_id": case_id, "tool_trace": traces[case_id]}
+            entry = traces[case_id]
+            out = {"run_id": run.run_id, "synthetic": True, "case_id": case_id, "tool_trace": _steps(entry)}
+            if isinstance(entry, dict) and entry.get("usage_by_turn"):
+                out["usage_by_turn"] = entry["usage_by_turn"]
+            return out
         return {"run_id": run.run_id, "synthetic": True, "cases": [
-            {"case_id": cid, "tool_calls": len(steps), "tools": [st.get("tool", "") for st in steps]}
+            {"case_id": cid, "tool_calls": len(_steps(steps)), "tools": [st.get("tool", "") for st in _steps(steps)]}
             for cid, steps in traces.items()]}
 
     lookups = LookupStore(os.path.dirname(os.path.abspath(store.policy)))

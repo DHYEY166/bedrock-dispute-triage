@@ -195,7 +195,7 @@ def cmd_triage(args: argparse.Namespace) -> Tuple[int, List[dict], str]:
                               decisions=decisions, system=args.system or SYSTEM)
         else:
             store = LookupStore(args.data_dir)
-            traces: Dict[str, List[dict]] = {}
+            traces: Dict[str, Any] = {}
             rows = run_agent_triage(backend, policy, cases, store, max_tool_turns=args.max_tool_turns,
                                     workers=args.workers, decisions=decisions,
                                     system=args.system or AGENT_SYSTEM, traces=traces)

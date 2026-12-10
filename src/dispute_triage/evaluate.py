@@ -120,6 +120,10 @@ def compute_metrics(rows: Sequence[Dict[str, Any]], review_threshold: float = 0.
         "backends": sorted({str(r.get("backend", "")) for r in rows if r.get("backend")}),
         "model_ids": sorted({str(r.get("model_id", "")) for r in rows if r.get("model_id")}),
         "tools": tool_usage_stats(rows),
+        "uncached_input_tokens": sum(int(_num(r.get("uncached_input_tokens")) or 0) for r in rows),
+        "cache_read_tokens": sum(int(_num(r.get("cache_read_tokens")) or 0) for r in rows),
+        "cache_write_tokens": sum(int(_num(r.get("cache_write_tokens")) or 0) for r in rows),
+        "has_cache_columns": any("cache_read_tokens" in r for r in rows),
     }
 
 
@@ -241,6 +245,9 @@ def render_report(m: Dict[str, Any], run_id: str = "") -> str:
         lines.append(f"| Rows that needed the repair retry | {m['n_repaired']} |")
     lines += [
         f"| Input tokens | {m['input_tokens']:,} |",
+    ] + ([f"| Input tokens not cached | {m.get('uncached_input_tokens', 0):,} |",
+          f"| Input tokens read from cache | {m.get('cache_read_tokens', 0):,} |",
+          f"| Input tokens written to cache | {m.get('cache_write_tokens', 0):,} |"] if m.get("has_cache_columns") else []) + [
         f"| Output tokens | {m['output_tokens']:,} |",
         f"| Cost at list price | {_usd(m['cost_total'])} |",
         f"| Cost per case | {_usd(m['cost_per_case'])} |",
@@ -296,6 +303,12 @@ def render_report(m: Dict[str, Any], run_id: str = "") -> str:
         "",
         "- Labels come from a rule checker (see src/dispute_triage/labels.py). They are only as good as that checker.",
         "- Cost uses the list prices in src/dispute_triage/pricing.py. Check your own bill after a run.",
+        "- Input tokens is the full input: usage.inputTokens + cacheReadInputTokens + cacheWriteInputTokens. "
+        "With prompt caching, Bedrock reports only the non-cached part in inputTokens "
+        "(https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html).",
+        "- Cost prices uncached input, cache reads and cache writes at the separate Ergo rates on the "
+        "Ergo-1.0 model card (US profile: $1.10, $0.033 and $1.375 per 1M tokens).",
+
         "",
     ]
     return "\n".join(lines)

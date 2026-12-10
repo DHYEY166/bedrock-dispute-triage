@@ -7,18 +7,20 @@ from __future__ import annotations
 import json
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Protocol
 
 from dispute_triage.config import Settings
+from dispute_triage.usage import Usage, parse_usage
 
 
 @dataclass
 class Reply:
     text: str
-    input_tokens: int = 0
+    input_tokens: int = 0  # all input tokens: uncached + cache read + cache write
     output_tokens: int = 0
     latency_ms: float = 0.0
+    usage: Usage = field(default_factory=Usage)
 
 
 Message = Dict[str, str]  # {"role": "user" | "assistant", "text": "..."}
@@ -125,12 +127,13 @@ class BedrockBackend:
         blocks = resp["output"]["message"]["content"]
         # Ergo can return reasoning blocks too. Keep only the text blocks.
         text = "".join(b["text"] for b in blocks if "text" in b)
-        usage = resp.get("usage", {})
+        usage = parse_usage(resp.get("usage", {}))
         return Reply(
             text=text,
-            input_tokens=int(usage.get("inputTokens", 0)),
-            output_tokens=int(usage.get("outputTokens", 0)),
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
             latency_ms=latency_ms,
+            usage=usage,
         )
 
 
@@ -168,13 +171,14 @@ class BedrockBackend:
                 tool_uses.append({"tool_use_id": tu.get("toolUseId", ""), "name": tu.get("name", ""),
                                   "input": tu.get("input", {})})
         text = "".join(b["text"] for b in blocks if "text" in b)
-        usage = resp.get("usage", {})
+        usage = parse_usage(resp.get("usage", {}))
         return TurnReply(
             text=text, content_blocks=blocks, tool_uses=tool_uses,
             stop_reason=resp.get("stopReason", ""),
-            input_tokens=int(usage.get("inputTokens", 0)),
-            output_tokens=int(usage.get("outputTokens", 0)),
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
             latency_ms=latency_ms,
+            usage=usage,
         )
 
 
@@ -191,9 +195,10 @@ class TurnReply:
     content_blocks: List[Dict[str, Any]]
     tool_uses: List[Dict[str, Any]]  # {"tool_use_id", "name", "input"}
     stop_reason: str = ""
-    input_tokens: int = 0
+    input_tokens: int = 0  # all input tokens: uncached + cache read + cache write
     output_tokens: int = 0
     latency_ms: float = 0.0
+    usage: Usage = field(default_factory=Usage)
 
 
 _AGENT_CASE = re.compile(r"DISPUTE \(ids and the customer's claim only\):\n(\{[^\n]*\})\n")
