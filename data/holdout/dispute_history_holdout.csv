@@ -1,0 +1,35 @@
+dispute_id,customer_id,prior_disputes_90d,prior_disputes_12m,outcomes_12m
+H-2001,C-501,0,1,auto_credit
+H-2002,C-502,0,0,
+H-2003,C-503,0,0,
+H-2004,C-504,0,1,human_review
+H-2005,C-505,2,2,escalate_fraud; auto_credit
+H-2006,C-506,3,3,auto_credit; request_info; deny_with_reason
+H-2007,C-507,1,2,request_info; deny_with_reason
+H-2008,C-508,1,1,deny_with_reason
+H-2009,C-509,1,1,human_review
+H-2010,C-510,1,2,escalate_fraud; auto_credit
+H-2011,C-511,0,0,
+H-2012,C-512,3,3,request_info; deny_with_reason; human_review
+H-2013,C-513,0,1,deny_with_reason
+H-2014,C-514,0,0,
+H-2015,C-515,5,5,escalate_fraud; auto_credit; request_info; deny_with_reason; human_review
+H-2016,C-516,0,1,auto_credit
+H-2017,C-517,0,0,
+H-2018,C-518,0,0,
+H-2019,C-519,1,2,human_review; escalate_fraud
+H-2020,C-520,0,0,
+H-2021,C-521,0,0,
+H-2022,C-522,0,1,request_info
+H-2023,C-523,0,0,
+H-2024,C-524,2,2,human_review; escalate_fraud
+H-2025,C-525,0,1,escalate_fraud
+H-2026,C-526,1,1,auto_credit
+H-2027,C-527,1,1,request_info
+H-2028,C-528,0,1,deny_with_reason
+H-2029,C-529,0,0,
+H-2030,C-530,0,0,
+H-2031,C-531,1,2,auto_credit; request_info
+H-2032,C-532,0,0,
+H-2033,C-533,1,1,deny_with_reason
+H-2034,C-534,0,1,human_review
