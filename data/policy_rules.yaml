@@ -1,0 +1,4 @@
+# STUB, to be implemented.
+# The policy rules P1 to P9 will live here: id, description, conditions, outcome, plus an explicit order list.
+rules: []
+order: []
