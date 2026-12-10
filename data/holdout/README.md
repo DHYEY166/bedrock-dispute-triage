@@ -13,7 +13,7 @@ Each row has a `label_rationale` (the rule and why) and a `kind`.
 - `disputes_holdout.csv`: the cases. Same columns as `data/disputes.csv` plus `label_rationale` and `kind`. Ids H-2001 to H-2034, customers C-501 to C-534.
 - `transactions_holdout.csv`, `dispute_history_holdout.csv`, `merchants_holdout.csv`: lookup rows for agent mode, in the same formats as the files in `data/`. Each customer has exactly one history row, scoped to one dispute, so a lookup by customer id is never ambiguous. Merchants are new (M-101 to M-105).
 
-To use them in agent mode, the lookup loader expects the standard file names in one folder. Copy them into a scratch folder as `transactions.csv`, `dispute_history.csv`, `merchants.csv` and `policy.md`, then pass `--data-dir` to that folder and `--input data/holdout/disputes_holdout.csv`.
+To use them in agent mode, pass this folder directly: `--cases data/holdout/disputes_holdout.csv --data-dir data/holdout`. The lookup loader uses the standard file names (`transactions.csv` and so on) when they exist, and otherwise a file named like `transactions_holdout.csv`. The policy comes from `--policy` (default `data/policy.md`). Copying the files into a scratch folder with the standard names also still works.
 
 ## Kinds
 

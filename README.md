@@ -12,10 +12,11 @@ All data here is synthetic. The bank and the policy are made up. This is a demo,
 
 1. **Triage.** Amazon Ergo on Amazon Bedrock reads each case and the policy. It returns JSON: a decision, a confidence, the policy clause, a short reason, and missing info.
 2. **Validate.** The JSON is checked against a schema. If it is invalid, the tool asks once for a fix. The retry counts in tokens and cost.
-3. **Log.** Tokens, list-price cost and latency are recorded for every case.
-4. **Evaluate.** A Markdown report shows accuracy, a per-class table, a confusion matrix, JSON validity and cost.
-5. **Export for Amazon Quick.** Results, a review queue, a dashboard and a two-file Quick pack are written locally. S3 upload is optional.
-6. **Supervise in Quick.** A local MCP server lets the Quick desktop app read the results and start runs. A person works through the review queue and decides.
+3. **Check.** Ergo reads two judgment facts out of the case texts, plain code checks its quotes, and the policy rules in `data/policy_rules.yaml` decide the case too. If the rules disagree with Ergo, Ergo gets one retry. If it still disagrees, the case goes to a person. See [Policy checker](#policy-checker-and-judgment-facts).
+4. **Log.** Tokens, list-price cost and latency are recorded for every case, and every raw model reply is saved.
+5. **Evaluate.** A Markdown report shows accuracy, a per-class table, a confusion matrix, JSON validity and cost.
+6. **Export for Amazon Quick.** Results, a review queue, a dashboard and a two-file Quick pack are written locally. S3 upload is optional.
+7. **Supervise in Quick.** A local MCP server lets the Quick desktop app read the results and start runs. A person works through the review queue and decides.
 
 ## Architecture
 
@@ -83,6 +84,38 @@ dispute-triage run               # all 40 cases
 
 Defaults: Region `us-east-1`, model ID `us.amazon.ergo-1.0`, max tokens 8192.
 
+### The four live runs
+
+Live Ergo runs happen on the owner's Mac with the `cb-builder` AWS profile. Sign in once, then run from the repo folder with the venv active. Each run writes to its own folder, so the results, tool traces and raw replies do not mix. If `dispute-triage` is not on your PATH, use `python -m dispute_triage` instead.
+
+```bash
+aws login --profile cb-builder
+export AWS_PROFILE=cb-builder
+aws sts get-caller-identity   # check the sign-in
+
+# 40 cases, agent mode (Ergo calls the lookup tools)
+dispute-triage run --cases data/disputes.csv --data-dir data \
+  --output out/live/d40_tools/results.csv --export-dir out/live/d40_tools/export \
+  --report out/live/d40_tools/eval_report.md
+
+# 40 cases, single shot (no tools)
+dispute-triage run --no-tools --cases data/disputes.csv \
+  --output out/live/d40_notools/results.csv --export-dir out/live/d40_notools/export \
+  --report out/live/d40_notools/eval_report.md
+
+# holdout (34 hand-labeled cases), agent mode
+dispute-triage run --cases data/holdout/disputes_holdout.csv --data-dir data/holdout \
+  --output out/live/holdout_tools/results.csv --export-dir out/live/holdout_tools/export \
+  --report out/live/holdout_tools/eval_report.md
+
+# holdout, single shot (no tools)
+dispute-triage run --no-tools --cases data/holdout/disputes_holdout.csv \
+  --output out/live/holdout_notools/results.csv --export-dir out/live/holdout_notools/export \
+  --report out/live/holdout_notools/eval_report.md
+```
+
+The checker is on by default, so each case makes at least two Ergo calls (the decision and the fact extraction) and a third on a disagreement. Add `--no-checker` to repeat an old run exactly.
+
 ## Commands
 
 | Command | What it does |
@@ -102,7 +135,10 @@ Useful flags for `triage` and `run`:
 | `--mock` | No AWS calls |
 | `--no-tools` | Old single-shot mode: the full case is in the prompt and the model calls no lookup tools |
 | `--max-tool-turns N` | Max rounds of lookup tool calls per case in agent mode (default 6) |
-| `--data-dir` | Folder with the synthetic lookup tables (default `data`) |
+| `--data-dir` | Folder with the synthetic lookup tables (default `data`). `data/holdout` works directly |
+| `--cases` | Another name for `--input`, the cases CSV |
+| `--no-checker` | Do not extract facts or check the decision against the policy rules (the old behavior). The checker columns stay empty |
+| `--no-raw-log` | Do not save the raw model replies to `raw_replies/` |
 | `--limit N`, `--only D-1001,D-1002` | Run a subset |
 | `--region`, `--model-id`, `--max-tokens` | Override the defaults. Environment variables `DISPUTE_TRIAGE_REGION`, `DISPUTE_TRIAGE_MODEL_ID` and `DISPUTE_TRIAGE_MAX_TOKENS` also work. Flags win |
 | `--workers N` | Parallel requests (default 1) |
@@ -143,9 +179,55 @@ dispute-triage run --mock --no-tools      # single shot, no AWS
 
 Tool traces are saved to `out/tool_traces/<run_id>.json`. `results.csv` has the columns `tools_mode`, `tool_calls`, `tools_used`, `tool_turns`, `evidence` and `tool_cap_hit`. The eval report has a Tool usage section, the dashboard has two tool charts, and the Quick pack has a Tool trace sheet.
 
+## Policy checker and judgment facts
+
+After Ergo decides a case, a deterministic checker compares that decision with the written policy. It runs in agent mode and in single-shot mode, and it is on by default.
+
+**1. Judgment facts.** Most rules read plain columns: the amount, the days, the prior dispute count, the 3-D Secure flag, the reason code and the merchant evidence. Two questions need a careful read of free text, so Ergo answers them in a separate extraction call (`src/dispute_triage/facts.py`):
+
+| Fact | Values | Quote may come from |
+| --- | --- | --- |
+| `same_order_duplicate` | yes, no, unsure | `customer_narrative` (or `merchant_evidence`) |
+| `signed_delivery_proof` | yes, no | `merchant_evidence` only |
+
+The reply must be strict JSON with a value, a quote and the source field for each fact. An invalid reply gets one repair retry. Then plain code checks that each quote really appears in the named text, ignoring case and extra whitespace. A missing quote for a yes, a made-up quote, or a quote from a field it may not come from downgrades the answer to the careful value (duplicate to unsure, signed proof to no) and is recorded in `quote_problems`. There are no keyword lists or regexes for these facts in the real path. Wording such as "POD with signature" or "recipient signed" works because Ergo reads it and has to quote it.
+
+**2. The story can only make a decision more careful.** This is the owner's decision rule. The structured data decides. The customer's own words can block a refund but never earn one, and never cancel a fraud escalation:
+
+- P6 (duplicate charge refund) needs the reason code `duplicate_charge` **and** `same_order_duplicate = yes`. A story that shows two separate orders, or a customer who is not sure, blocks the refund and the case falls to the later rules (usually P7, request_info).
+- A story that describes a duplicate does nothing when the reason code is something else.
+- P3 (fraud) reads only the reason code and the 3-D Secure flag. The story is ignored.
+- P4 (signed delivery proof) needs `signed_delivery_proof = yes`, quoted from the merchant evidence, and the reason `item_not_received`. The customer saying "someone signed for it" is not proof.
+- P2 (small amounts) stays data only.
+
+**3. Checker and retry.** The rules engine (`policy_engine.py`) decides the case from the data plus the two facts. If Ergo agrees, the route is `accept`. If not, Ergo gets one retry that shows the rule id, the rule decision and the facts. In agent mode the retry continues the same Converse conversation. If Ergo then agrees, the route is `accept`. If it still disagrees, the route is `human_review`. The `decision` column always keeps Ergo's latest valid decision. The rule decision is never written over it, and it sits in its own column.
+
+**4. Never crash.** A broken row (a missing or non-numeric field, a short row), a failed extraction, an invalid reply after the repair, or an unexpected error affects only that case. It gets route `human_review` with the reason in `error`, and the run goes on. Only setup errors such as access denied stop a run.
+
+**5. Raw reply log.** Every model reply is saved, one JSON line per reply, to `raw_replies/<run_id>.jsonl` next to the results file (`out/raw_replies/` by default). Each line has `dispute_id`, `stage` (`triage`, `agent_final`, `extraction` or `checker_retry`), `attempt` (2 is the repair retry) and `text`. `--no-raw-log` turns it off. A log that cannot be written gives a warning and the run goes on.
+
+The eval report has a Checker section: final agreement, first-pass disagreements, retries that resolved them, and with labels the wrong decisions caught, the false alarms and the misses. A case the checker sent to a person is also in the review queue with the reason `checker_human_review`.
+
+`--mock` uses a crude offline stand-in for the extraction. It is not AI and not the real path: a story with the word "twice" counts as a duplicate, and only the exact evidence value "signed delivery proof attached" counts as signed proof. On the 40 cases it matches the hand-read facts. On the holdout it misreads some stories on purpose, which shows the checker routing cases to a person.
+
+### Holdout set
+
+`data/holdout/` has 34 extra synthetic cases, labeled by hand from the policy text and not by `labels.py`: edge values, rule clashes, stories that disagree with the data, and judgment calls. It has two extra columns, `label_rationale` and `kind`. Like `label`, they are never sent to any prompt. Run it with `--cases data/holdout/disputes_holdout.csv --data-dir data/holdout`. See [data/holdout/README.md](data/holdout/README.md).
+
 ## Output files
 
-`out/results.csv` has the case columns, then the model output (decision, confidence, policy clause, reason, missing info), then checks and metrics (valid JSON, repaired, attempts, tokens, cost, latency, error, backend, model ID), then the label. The label is never sent to the model.
+`out/results.csv` has the case columns, then the model output (decision, confidence, policy clause, reason, missing info), then checks and metrics (valid JSON, repaired, attempts, tokens, cost, latency, error, backend, model ID), then the checker columns, then the label. The label and the holdout notes (`label_rationale`, `kind`) are never sent to the model.
+
+| Checker column | Meaning |
+| --- | --- |
+| `extracted_facts` | JSON with the value, quote and source of each judgment fact, after the quote check |
+| `quote_problems` | quotes that failed the check, separated by `; ` (empty when all were fine) |
+| `rule_decision`, `rule_id` | what the policy rules decide, and the rule that decided |
+| `checker_agrees` | True when Ergo's final decision matches the rules |
+| `checker_retry` | True when the first decision disagreed and Ergo got the retry |
+| `route` | `accept`, or `human_review` when the checker sends the case to a person |
+
+Tokens and cost include the extraction call and the retry. With `--no-checker` these columns are left out.
 
 `out/eval_report.md` has the summary, decision mix, per-class table, confusion matrix and the mismatches. A row with invalid output counts as wrong.
 
@@ -212,6 +294,8 @@ The tool prints the cost of every run in the report. It is a list price estimate
 - Reviewer decisions are not written back anywhere.
 - The mock mode only knows the five dispute decisions. The mock is a rule script that copies the label checker's rule order, so a mock score of 100% proves the plumbing works, not that a model is good.
 - Agent mode: the lookup tables copy the facts from the case rows, so the labels are the same in agent mode and single-shot mode. The merchant risk level is extra context. The policy has no rule that sends a case to fraud review because of the merchant alone.
+- The checker only knows the written rules. On the 40 cases the labels come from the same rules, so agreement there proves little. The hand-labeled holdout is the fairer test, and a real bank would need its own rules file and real cases.
+- The two judgment facts come from Ergo. The quote check catches made-up quotes, but not a real quote read the wrong way. Those cases are still decided by the rules and can be missed.
 - The tool turn cap (default 6) stops a model that keeps calling tools. A case that goes past the cap ends as an error and falls back to human_review.
 
 ## Use it for something else
@@ -230,14 +314,14 @@ The same pipeline then gives you the report, the review queue and the Quick expo
 
 ## Policy rules config
 
-The rules P1 to P9 and their order are written in `data/policy_rules.yaml`. `src/dispute_triage/policy_engine.py` reads that file, so a policy change is a YAML edit, not a code change. The engine is not wired into the triage run yet.
+The rules P1 to P9 and their order are written in `data/policy_rules.yaml`. `src/dispute_triage/policy_engine.py` reads that file, so a policy change is a YAML edit, not a code change. The checker runs the engine after every decision (see [Policy checker](#policy-checker-and-judgment-facts)).
 
 The file has two top level keys:
 
 - `rules`: one entry per rule, with `id`, `description`, `outcome` and `conditions`.
 - `order`: the rule ids in the order they are applied. The first rule whose conditions are all true decides the case. This is the "Rule order" section of `data/policy.md`.
 
-A condition is `{fact: <column>, op: <operator>, value: <value>}`. All conditions of a rule must be true. A rule with no conditions always matches, so it is the default (P7).
+A condition is `{fact: <name>, op: <operator>, value: <value>}`. A fact is a column of the cases CSV or one of the judgment facts `same_order_duplicate` and `signed_delivery_proof`. All conditions of a rule must be true. A rule with no conditions always matches, so it is the default (P7).
 
 | Operator | Meaning |
 | --- | --- |
@@ -278,6 +362,11 @@ Follow test-driven development, so the tests come from the policy text and not f
 src/dispute_triage/
   cli.py        commands and flags
   triage.py     prompt, call, validate, one repair retry
+  agent.py      agent mode: the Converse tool loop
+  facts.py      judgment fact extraction and the quote check
+  checker.py    policy check after each decision, with one retry
+  policy_engine.py  reads data/policy_rules.yaml and decides a case
+  raw_log.py    raw model reply log
   backends.py   Bedrock (Converse API) and the offline mock
   schema.py     output schema and validator
   evaluate.py   metrics and the Markdown report
@@ -289,7 +378,7 @@ src/dispute_triage/
   pricing.py    list prices
   config.py     defaults and environment variables
   datagen.py    synthetic cases    labels.py  rule-based labels
-data/           policy.md and disputes.csv (synthetic, 40 labeled rows)
+data/           policy.md, policy_rules.yaml, disputes.csv (synthetic, 40 labeled rows), holdout/ (34 hand-labeled rows)
 docs/           aws-setup.md, quick-setup.md, quick-prompts.md
 examples/       a mock run
 tests/          pytest, with a mocked Bedrock client

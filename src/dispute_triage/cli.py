@@ -8,7 +8,7 @@ import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from dispute_triage import __version__
 from dispute_triage.backends import (
@@ -31,6 +31,8 @@ from dispute_triage.export import (
 )
 from dispute_triage.triage import SYSTEM, run_triage
 from dispute_triage.agent import AGENT_SYSTEM, DEFAULT_MAX_TOOL_TURNS, run_agent_triage
+from dispute_triage.policy_engine import PolicyConfigError, load_rules
+from dispute_triage.raw_log import RawLog
 from dispute_triage.tools import LookupStore
 
 log = logging.getLogger("dispute_triage")
@@ -120,14 +122,27 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _read_cases(path: str) -> List[dict]:
+    """Read the cases CSV. A short row gets empty values. Extra values past the header are dropped."""
     with open(path, encoding="utf-8", newline="") as f:
-        return list(csv.DictReader(f))
+        rows = list(csv.DictReader(f))
+    clean = []
+    for i, row in enumerate(rows, start=2):
+        if None in row:
+            log.warning("cases file line %d has more values than the header. The extra values are ignored.", i)
+        clean.append({k: ("" if v is None else v) for k, v in row.items() if k is not None})
+    return clean
 
 
 def _write_rows(path: str, rows: Sequence[dict]) -> None:
+    """Write result rows. The columns are every key seen, in first-seen order, so uneven rows still fit."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    fields: List[str] = []
+    for r in rows:
+        fields += [k for k in r if k not in fields]
+    if "label" in fields:  # keep the label last, as in each row
+        fields = [k for k in fields if k != "label"] + ["label"]
     with open(path, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        w = csv.DictWriter(f, fieldnames=fields, restval="")
         w.writeheader()
         w.writerows(rows)
 
@@ -189,19 +204,33 @@ def cmd_triage(args: argparse.Namespace) -> Tuple[int, List[dict], str]:
     else:
         log.info("model %s in %s, %d cases", settings.model_id, settings.region, len(cases))
 
+    rules = None
+    if not args.no_checker:
+        try:
+            rules = load_rules()
+        except PolicyConfigError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2, [], ""
+
     started = datetime.now(timezone.utc)
     run_id = new_run_id(started)
+    raw_log = None
+    if not args.no_raw_log:
+        raw_path = os.path.join(os.path.dirname(os.path.abspath(args.output)), "raw_replies", f"{run_id}.jsonl")
+        raw_log = RawLog(raw_path)
+        log.info("raw model replies go to %s", raw_path)
     try:
         decisions = [d.strip() for d in args.decisions.split(",") if d.strip()] if args.decisions else None
         if args.no_tools:
             rows = run_triage(backend, policy, cases, workers=args.workers,
-                              decisions=decisions, system=args.system or SYSTEM)
+                              decisions=decisions, system=args.system or SYSTEM, checker=rules, raw_log=raw_log)
         else:
-            store = LookupStore(args.data_dir)
+            store = LookupStore(args.data_dir, fallback_policy=policy)
             traces: Dict[str, Any] = {}
             rows = run_agent_triage(backend, policy, cases, store, max_tool_turns=args.max_tool_turns,
                                     workers=args.workers, decisions=decisions,
-                                    system=args.system or AGENT_SYSTEM, traces=traces)
+                                    system=args.system or AGENT_SYSTEM, traces=traces, checker=rules,
+                                    raw_log=raw_log)
             _write_traces([args.output, os.path.join(args.export_dir, "results", f"run_id={run_id}", "x.csv")],
                           run_id, traces)
     except FatalBackendError as e:

@@ -131,7 +131,7 @@ def build_server(store: Optional[Store] = None) -> Any:
                 "total_in_queue": len(queue), "returned": min(limit, len(queue)),
                 "cases": [_case_view(r) for r in queue[:limit]]}
 
-    @server.tool(description="Get one case by its id (for example D-1001): the model decision, reason, confidence, "
+    @server.tool(description="Get one case by its dispute id (the dispute_id column): the model decision, reason, confidence, "
                             "policy clause, label and whether it is in the review queue. run_id is optional.")
     def get_case(case_id: str, run_id: Optional[str] = None) -> Dict[str, Any]:
         run = store.run(run_id)

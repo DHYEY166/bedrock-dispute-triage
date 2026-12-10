@@ -301,6 +301,29 @@ class MockToolBackendMixin:
                          input_tokens=1600, output_tokens=150)
 
 
+_EXTRACTION_TEXTS = re.compile(r"TEXTS \(JSON\):\n(\{[^\n]*\})\n")
+
+
+def mock_extraction(texts: Dict[str, Any]) -> Dict[str, Any]:
+    """OFFLINE STAND-IN for the model's fact extraction. It is NOT AI and it is not the real path.
+
+    It uses two crude shortcuts so the plumbing can be tested without AWS: a story with the word
+    "twice" counts as a duplicate, and only the policy's exact evidence value counts as signed proof.
+    It quotes the whole text, so the quote check passes. Real judgment calls come from Ergo, with the
+    quotes checked by plain code (see facts.py).
+    """
+    narrative = texts.get("customer_narrative") or ""
+    evidence = texts.get("merchant_evidence") or ""
+    dup = {"value": "no", "quote": None, "source": None}
+    if "twice" in narrative.lower():
+        dup = {"value": "yes", "quote": narrative, "source": "customer_narrative"}
+    signed = {"value": "no", "quote": None, "source": None}
+    if " ".join(evidence.lower().split()) == "signed delivery proof attached":
+        signed = {"value": "yes", "quote": evidence, "source": "merchant_evidence"}
+    return {"same_order_duplicate": dup, "signed_delivery_proof": signed,
+            "note": "MOCK RESULT for testing only. Not AI."}
+
+
 class MockBackend(MockToolBackendMixin):
     """Offline stand-in. It is NOT AI. It exists to test the plumbing without AWS.
 
@@ -312,6 +335,10 @@ class MockBackend(MockToolBackendMixin):
     model_id = "mock"
 
     def complete(self, system: str, messages: List[Message]) -> Reply:
+        from dispute_triage.facts import EXTRACTION_MARKER
+
+        if EXTRACTION_MARKER in messages[0]["text"]:
+            return self._extract(messages[0]["text"])
         match = _CASE_IN_PROMPT.search(messages[0]["text"])
         if not match:
             raise TransientBackendError("mock backend could not find the case in the prompt")
@@ -327,3 +354,9 @@ class MockBackend(MockToolBackendMixin):
             "missing_info": [],
         }
         return Reply(text=json.dumps(body))
+
+    def _extract(self, prompt: str) -> Reply:
+        match = _EXTRACTION_TEXTS.search(prompt)
+        if not match:
+            raise TransientBackendError("mock backend could not find the texts in the extraction prompt")
+        return Reply(text=json.dumps(mock_extraction(json.loads(match.group(1)))))
