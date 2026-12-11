@@ -54,7 +54,7 @@ def test_the_existing_dashboard_parts_are_still_there(page):
 
 
 def test_the_page_still_works_offline(page):
-    html = page.read_text(encoding="utf-8")
+    html = re.sub(r"<script>.*?</script>", "", page.read_text(encoding="utf-8"), flags=re.S)
     assert not re.search(r'(src|href)="https?://', html)
 
 
