@@ -47,7 +47,7 @@ Under the trace, What if lets you change one fact and see the new decision and w
 
 ### Live Ergo
 
-Live Ergo sends the case to Amazon Ergo (`us.amazon.ergo-1.0`) on Amazon Bedrock in us-east-1. It runs the real pipeline for that one case: Ergo reads the judgment facts and quotes the text that backs each one, the code checks the quotes, Ergo decides, and the checker compares the decision with the rules. You see the extracted facts, the quotes highlighted in the narrative, the quote check, the decision, the checker verdict and any retry, plus cost and latency.
+Live Ergo sends the case to Amazon Ergo (`us.amazon.ergo-1.0`) on Amazon Bedrock in us-east-1. It runs the real pipeline for that one case: Ergo reads the judgment facts and quotes the text that backs each one, the code checks the quotes, Ergo decides, and the checker compares the decision with the rules. If they disagree, Ergo gets one retry. The retry shows the facts but does not tell Ergo what the rules decided, so Ergo has to check the policy itself. You see the extracted facts, the quotes highlighted in the narrative, the quote check, the decision, the checker verdict and any retry, plus cost and latency.
 
 Live mode needs two things:
 

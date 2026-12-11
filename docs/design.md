@@ -81,3 +81,9 @@ States use color and a symbol, so they do not depend on color alone.
 - Charts sit in bordered cards. A click on a chart changes the filters under Cases.
 - The mock banner shows on every page that shows a mock run.
 - Live mode shows its setup steps instead of a broken button when AWS is not set up.
+
+## Checker retry
+
+The retry tells Ergo that its decision does not match the policy rules. It shows Ergo's own decision, the judgment facts with their quotes, and the structured facts. It does not say what the rules decided or which rule decided. Ergo has to read the policy again and decide for itself.
+
+Why: a retry that names the rules' decision lets the model copy it instead of checking the policy. A model comparison with the checker run both ways, on 74 synthetic cases (40 original and 34 holdout), showed this. With the answer in the retry, weaker models scored much higher than without it: Mistral Large 3 went from 90.5% to 100%, Nova 2 Lite from 77.0% to 96.0%, DeepSeek V3.2 from 74.3% to 91.9%, and Qwen3 32B from 83.8% to 96.0%. The stronger models were unchanged. So the score with the answer in the retry measured copying, not judgment. The rules' decision is still saved and shown to people, in the `rule_decision` and `rule_id` columns and in the app.
