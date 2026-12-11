@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 import streamlit as st
@@ -133,7 +133,7 @@ def overview(runs: List[Run], rules: RuleSet, export_dir: str) -> None:
 
     decisions = all_decisions([run])
     epoch = st.session_state.get("chart_epoch", 0)
-    c1, c2, c3 = st.columns([1, 1.15, 1], gap="medium")
+    c1, c2, c3 = st.columns([1, 1.5, 1], gap="medium")
     with c1, st.container(border=True):
         chart_card("Decisions", "Model decisions next to the labels. Click a bar.")
         key = f"chart_decisions_{epoch}"
@@ -212,7 +212,7 @@ def _form(rules: RuleSet, rules_only: bool) -> None:
         reasons = reasons + [st.session_state.get("case_customer_reason", "")]
     a.selectbox("Customer reason", reasons, key="case_customer_reason")
     b.text_input("Category", key="case_category")
-    a.toggle("3-D Secure authenticated", key="case_three_ds_authenticated")
+    a.toggle("3-D Secure", key="case_three_ds_authenticated")
     b.toggle("Delivery confirmed", key="case_delivery_confirmed")
     st.text_area("Customer narrative", key="case_customer_narrative", height=90)
     st.text_area("Merchant evidence", key="case_merchant_evidence", height=70)
@@ -372,6 +372,21 @@ def policy_explorer(rules: RuleSet) -> None:
 # Run compare
 # ---------------------------------------------------------------------------
 
+def default_pair(runs: List[Run]) -> Tuple[int, int]:
+    """Two runs that share the most cases, so the first view has something to compare. Newest wins a tie."""
+    n = len(runs)
+    if n < 2:
+        return 0, max(0, n - 1)
+    ids = [{str(r.get("dispute_id", "")) for r in run.rows} for run in runs]
+    best = (-1, 0, 0)
+    for i in range(n):
+        for j in range(i + 1, n):
+            shared = len(ids[i] & ids[j])
+            if shared >= best[0]:
+                best = (shared, i, j)
+    return best[1], best[2]
+
+
 def run_compare(runs: List[Run]) -> None:
     md(render.page_head("Run compare", "Pick two runs, for example tools on against tools off, and see where they differ."))
     if not runs:
@@ -381,9 +396,10 @@ def run_compare(runs: List[Run]) -> None:
     for key in ("cmp_a", "cmp_b"):
         if st.session_state.get(key) not in labels:
             st.session_state.pop(key, None)
+    ia, ib = default_pair(runs)
     a_col, b_col = st.columns(2)
-    la = a_col.selectbox("Run A", labels, index=max(0, len(labels) - 2), key="cmp_a")
-    lb = b_col.selectbox("Run B", labels, index=len(labels) - 1, key="cmp_b")
+    la = a_col.selectbox("Run A", labels, index=ia, key="cmp_a")
+    lb = b_col.selectbox("Run B", labels, index=ib, key="cmp_b")
     run_a, run_b = runs[labels.index(la)], runs[labels.index(lb)]
     if run_a.is_mock or run_b.is_mock:
         md(render.banner(render.MOCK_TEXT))
@@ -399,7 +415,7 @@ def run_compare(runs: List[Run]) -> None:
     md('<div class="sec-h">Where the decisions go</div>')
     decisions = all_decisions([run_a, run_b])
     key = f"chart_compare_{st.session_state.get('cmp_epoch', 0)}"
-    left, right = st.columns([2, 3], gap="large")
+    left, right = st.columns([3, 4], gap="large")
     with left, st.container(border=True):
         chart_card("Run A against run B", "Off the diagonal means the runs disagree. Click a square.")
         ev = st.plotly_chart(charts.compare_figure(cmp.matrix, decisions), key=key, on_select="rerun",

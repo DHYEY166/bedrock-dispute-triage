@@ -9,7 +9,8 @@ _TEMPLATE = r"""
 --bg:__BG__;--surface:__SURFACE__;--card:__CARD__;--accent:__ACCENT__;--accent-dark:__ACCENT_DARK__;--accent-soft:__ACCENT_SOFT__;
 --success:__SUCCESS__;--success-soft:__SUCCESS_SOFT__;--warning:__WARNING__;--warning-soft:__WARNING_SOFT__;
 --danger:__DANGER__;--danger-soft:__DANGER_SOFT__;--font:__FONT__;--mono:__MONO__}
-html,body,.stApp,[class*="st-"],button,input,textarea,select{font-family:var(--font)!important}
+html,body,.stApp,button,input,textarea,select,p,label,li,h1,h2,h3,h4,td,th,summary{font-family:var(--font)}
+[data-testid="stIconMaterial"],.material-symbols-rounded,.material-icons{font-family:"Material Symbols Rounded"!important}
 .stApp{background:var(--bg);color:var(--text)}
 .block-container{max-width:1240px;padding-top:2.4rem;padding-bottom:4rem}
 header[data-testid="stHeader"]{background:transparent}
@@ -66,8 +67,9 @@ mark.q{background:rgba(180,83,9,.16);color:var(--ink);padding:1px 3px;border-rad
 .detail-grid h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:650}
 .detail-grid h4:not(:first-child){margin-top:16px}
 .detail-grid p{margin:0 0 6px;overflow-wrap:anywhere;font-size:13.5px}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;font-size:13px}
-.kv dt{color:var(--muted)}.kv dd{margin:0;color:var(--ink);overflow-wrap:anywhere;font-family:var(--mono);font-size:12px}
+.stButton>button:disabled,[data-testid="stBaseButton-primary"]:disabled{opacity:.45;cursor:not-allowed}
+.kv{display:block;margin:0 0 14px 0;font-size:13px}
+.kv dt{color:var(--muted);font-size:12px;margin-top:8px}.kv dd{margin:1px 0 0 0;color:var(--ink);overflow-wrap:anywhere;font-family:var(--mono);font-size:12px}
 .fact{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0 0 8px;background:var(--bg)}
 .fact .fh{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12.5px}
 .fact .fn{font-family:var(--mono);color:var(--ink);font-size:12px}

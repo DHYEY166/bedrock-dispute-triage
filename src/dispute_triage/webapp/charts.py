@@ -16,10 +16,10 @@ CONFIG = {"displayModeBar": False, "responsive": True}
 def _layout(fig: go.Figure, height: int = 320) -> go.Figure:
     fig.update_layout(
         height=height, margin=dict(l=48, r=12, t=8, b=44), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family=theme.FONT_STACK, size=12, color=theme.TEXT), hovermode="closest", clickmode="event+select",
+        font=dict(family=theme.FONT_STACK, size=12, color=theme.TEXT), hovermode="closest",
         legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="right", x=1.0, bgcolor="rgba(0,0,0,0)"),
         hoverlabel=dict(font=dict(family=theme.FONT_STACK), bgcolor=theme.CARD, bordercolor=theme.LINE_STRONG),
-        dragmode="select")
+        xaxis=dict(fixedrange=True), yaxis=dict(fixedrange=True))
     return fig
 
 
@@ -54,8 +54,8 @@ def decisions_figure(run: Run, decisions: Sequence[str]) -> go.Figure:
                 textposition="outside", cliponaxis=False, hovertemplate="%{x}<br>%{y} decided<extra></extra>")
     fig.update_layout(barmode="group", bargap=0.25)
     fig.update_traces(unselected=dict(marker=dict(opacity=0.35)))
-    fig.update_xaxes(tickangle=-25, showgrid=False)
-    fig.update_yaxes(title="cases", gridcolor=theme.LINE, zeroline=False)
+    fig.update_xaxes(tickangle=-30, tickfont=dict(size=11), showgrid=False, automargin=True)
+    fig.update_yaxes(title="cases", gridcolor=theme.LINE, zeroline=False, automargin=True)
     return _layout(fig)
 
 
@@ -79,17 +79,19 @@ def cell_matrix(rows: Sequence[str], cols: Sequence[str], counts: Mapping[Tuple[
                 tcolor = "#ffffff" if t > 0.55 else theme.INK
             xs.append(c), ys.append(r), colors.append(color), texts.append(str(n)), text_colors.append(tcolor)
             custom.append([r, c, n, "match" if ok else "differs"])
-    size = max(34, min(60, int(300 / max(len(rows), len(cols)))))
+    size = max(26, min(46, int(230 / max(len(rows), len(cols)))))
     fig = go.Figure(go.Scatter(
         x=xs, y=ys, mode="markers+text", text=texts, textfont=dict(color=text_colors, size=13, family=theme.FONT_STACK),
         marker=dict(symbol="square", size=size, color=colors, line=dict(color=theme.LINE_STRONG, width=1)),
         customdata=custom, hovertemplate=ytitle + " %{customdata[0]}<br>" + xtitle + " %{customdata[1]}<br>"
         "%{customdata[2]} cases (%{customdata[3]})<extra></extra>", unselected=dict(marker=dict(opacity=0.4)),
         showlegend=False))
-    fig.update_xaxes(title=xtitle, type="category", categoryorder="array", categoryarray=list(cols), tickangle=-25,
-                     showgrid=False, zeroline=False, range=[-0.6, len(cols) - 0.4], side="bottom")
-    fig.update_yaxes(title=ytitle, type="category", categoryorder="array", categoryarray=list(rows), autorange=False,
-                     range=[len(rows) - 0.4, -0.6], showgrid=False, zeroline=False)
+    fig.update_xaxes(title=dict(text=xtitle, standoff=10), type="category", categoryorder="array",
+                     categoryarray=list(cols), tickangle=-30, tickfont=dict(size=11), showgrid=False, zeroline=False,
+                     range=[-0.6, len(cols) - 0.4], side="bottom", automargin=True)
+    fig.update_yaxes(title=dict(text=ytitle, standoff=8), type="category", categoryorder="array",
+                     categoryarray=list(rows), autorange=False, tickfont=dict(size=11),
+                     range=[len(rows) - 0.4, -0.6], showgrid=False, zeroline=False, automargin=True)
     return _layout(fig, height)
 
 
@@ -113,8 +115,8 @@ def rules_figure(run: Run) -> go.Figure:
                 hovertemplate="%{x}<br>%{y} to a person<extra></extra>")
     fig.update_layout(barmode="stack", bargap=0.3)
     fig.update_traces(unselected=dict(marker=dict(opacity=0.35)))
-    fig.update_xaxes(showgrid=False, type="category", categoryorder="array", categoryarray=ids)
-    fig.update_yaxes(title="cases", gridcolor=theme.LINE, zeroline=False)
+    fig.update_xaxes(showgrid=False, type="category", categoryorder="array", categoryarray=ids, automargin=True)
+    fig.update_yaxes(title="cases", gridcolor=theme.LINE, zeroline=False, automargin=True)
     return _layout(fig)
 
 
