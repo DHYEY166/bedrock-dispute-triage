@@ -129,6 +129,7 @@ mark.q{background:rgba(180,83,9,.16);color:var(--ink);padding:1px 3px;border-rad
 .live-cost div:last-child{border-right:0}
 .live-cost b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:650}
 .live-cost span{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.live-cost span.model-id{white-space:nowrap;font-family:var(--mono);font-size:12px}
 .setup{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:4px 0 12px}
 .setup ol{margin:6px 0 0;padding-left:20px}
 .setup code{font-family:var(--mono);font-size:12.5px;background:var(--surface);padding:1px 6px;border-radius:4px}

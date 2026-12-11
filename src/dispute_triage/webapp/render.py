@@ -218,7 +218,7 @@ def live_html(res: Any, case: Mapping[str, Any]) -> str:
         parts.append(trace_html(res.trace, compact=True))
     if res.rule_id:
         parts.append(f'<div class="live-row">Rules say {decision_pill(res.rule_decision)} '
-                     f'<span class="mono">{esc(res.rule_id)}</span>. ')
+                     f'<span class="mono">{esc(res.rule_id)}</span> ')
         parts.append(pill("Model agrees", "ok") if res.agrees else pill("Model disagrees", "warn"))
         parts.append("</div>")
     if res.retried:
@@ -234,7 +234,7 @@ def live_html(res: Any, case: Mapping[str, Any]) -> str:
                  f'<div><b>Latency</b><span>{res.latency_ms:,.0f} ms</span></div>'
                  f'<div><b>Tokens in</b><span>{res.input_tokens:,}</span></div>'
                  f'<div><b>Tokens out</b><span>{res.output_tokens:,}</span></div>'
-                 f'<div><b>Model</b><span>{esc(res.model_id)}</span></div></div>')
+                 f'<div><b>Model</b><span class="model-id">{esc(res.model_id).replace("-", "&#8209;")}</span></div></div>')
     return "".join(parts)
 
 
