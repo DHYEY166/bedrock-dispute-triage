@@ -99,8 +99,16 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--out-base", default=None, help="where dashboard/ and quick_pack/ go (default: the parent of --export-dir)")
     d.add_argument("--policy", default="data/policy.md", help="policy text for the Quick pack (default: %(default)s)")
     d.add_argument("--run-id", help="which run to show (default: the latest)")
+    d.add_argument("--region", help="Bedrock Region to show for runs that did not record one, for example us-east-1")
     d.add_argument("--no-png", action="store_true", help="skip the PNG charts")
     d.add_argument("--open", action="store_true", help="open the Quick pack folder and the Amazon Quick sign-in page")
+
+    ap_ = sub.add_parser("app", help="open the interactive app (needs the ui extra: pip install -e \".[ui]\")")
+    ap_.add_argument("--export-dir", default="out",
+                     help="folder with runs, searched below too (default: %(default)s)")
+    ap_.add_argument("--data-dir", help="folder with the cases and policy files (default: the repo data folder)")
+    ap_.add_argument("--port", type=int, default=8501, help="port for the app (default: %(default)s)")
+    ap_.add_argument("--no-browser", action="store_true", help="do not open a browser window")
 
     mc = sub.add_parser("mcp", help="run the local MCP server (stdio) for the Amazon Quick desktop app")
     mc.add_argument("--export-dir", help="export folder with the runs (default out/export)")
@@ -245,6 +253,7 @@ def cmd_triage(args: argparse.Namespace) -> Tuple[int, List[dict], str]:
         bucket=args.s3_bucket or "YOUR_BUCKET", prefix=args.s3_prefix,
         threshold=args.review_threshold,
         include_manifests=bool(args.s3_bucket),
+        region=None if args.mock else settings.region,
     )
     paths = write_local(files, args.export_dir)
     queue_n = sum(1 for k in files if k.startswith("review_queue/") and k.endswith(".csv"))
@@ -310,21 +319,24 @@ def cmd_eval(results: str, report: str, limit: Optional[int], only: Optional[str
 QUICK_URL = "https://aws.com/quick"
 
 
-def make_outputs(base: str, export_dir: str, policy: str, run_id: Optional[str], png: bool = True) -> Dict[str, object]:
+def make_outputs(base: str, export_dir: str, policy: str, run_id: Optional[str], png: bool = True,
+                 region: Optional[str] = None) -> Dict[str, object]:
     """Build the HTML dashboard, PNG charts and the Quick pack for one run."""
     from dispute_triage.dashboard import generate_dashboard, kaleido_session, load_runs, pick_run
     from dispute_triage.quickpack import build_quick_pack, pack_s3_files
 
     with kaleido_session():
-        return _make_outputs(base, export_dir, policy, run_id, png)
+        return _make_outputs(base, export_dir, policy, run_id, png, region)
 
 
-def _make_outputs(base: str, export_dir: str, policy: str, run_id: Optional[str], png: bool) -> Dict[str, object]:
+def _make_outputs(base: str, export_dir: str, policy: str, run_id: Optional[str], png: bool,
+                  region: Optional[str] = None) -> Dict[str, object]:
     from dispute_triage.dashboard import generate_dashboard, load_runs, pick_run
     from dispute_triage.quickpack import build_quick_pack, pack_s3_files
 
-    dash = generate_dashboard(export_dir, out_dir=os.path.join(base, "dashboard"), run_id=run_id, png=png)
-    runs = load_runs(export_dir)
+    dash = generate_dashboard(export_dir, out_dir=os.path.join(base, "dashboard"), run_id=run_id, png=png,
+                              region=region)
+    runs = load_runs(export_dir, region=region)
     run = pick_run(runs, dash["run_id"])
     pack = build_quick_pack(base, run, runs, policy)
     return {"dashboard": dash, "pack": pack, "pack_files": pack_s3_files(pack, run.run_id)}
@@ -363,7 +375,7 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
         with open(args.policy, encoding="utf-8") as f:
             policy = f.read()
     try:
-        res = make_outputs(base, export_dir, policy, args.run_id, png=not args.no_png)
+        res = make_outputs(base, export_dir, policy, args.run_id, png=not args.no_png, region=args.region)
     except (FileNotFoundError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -371,6 +383,43 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
     if args.open:
         open_for_user(res["pack"]["dir"])  # type: ignore[index]
     return 0
+
+
+def streamlit_installed() -> bool:
+    import importlib.util
+
+    return importlib.util.find_spec("streamlit") is not None
+
+
+def launch_app(cmd: List[str], env: Dict[str, str]) -> int:
+    import subprocess
+
+    try:
+        return subprocess.call(cmd, env=env)
+    except KeyboardInterrupt:
+        return 0
+
+
+def cmd_app(args: argparse.Namespace) -> int:
+    """Start the interactive app with Streamlit, using the same colors as the dashboard."""
+    if not streamlit_installed():
+        print('error: the app needs Streamlit. Install it with: pip install -e ".[ui]"', file=sys.stderr)
+        return 2
+    from dispute_triage import theme
+
+    script = Path(__file__).resolve().parent / "webapp" / "entry.py"
+    cmd = [sys.executable, "-m", "streamlit", "run", str(script),
+           "--server.port", str(args.port), "--server.headless", "true" if args.no_browser else "false",
+           "--browser.gatherUsageStats", "false",
+           "--theme.primaryColor", theme.ACCENT, "--theme.backgroundColor", theme.BG,
+           "--theme.secondaryBackgroundColor", theme.SURFACE, "--theme.textColor", theme.INK,
+           "--theme.font", "sans serif"]
+    env = dict(os.environ)
+    env["DISPUTE_TRIAGE_EXPORT_DIR"] = str(Path(args.export_dir).resolve())
+    if args.data_dir:
+        env["DISPUTE_TRIAGE_DATA_DIR"] = str(Path(args.data_dir).resolve())
+    print(f"starting the app on http://localhost:{args.port}. Press Ctrl+C to stop.")
+    return launch_app(cmd, env)
 
 
 def silence_chart_logs() -> None:
@@ -387,6 +436,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     silence_chart_logs()
     args = build_parser().parse_args(argv)
 
+    if args.command == "app":
+        return cmd_app(args)
     if args.command == "mcp":
         from dispute_triage.mcp_server import serve
 

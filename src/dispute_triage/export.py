@@ -144,6 +144,7 @@ def build_export(
     prefix: str = DEFAULT_PREFIX,
     threshold: float = DEFAULT_REVIEW_THRESHOLD,
     include_manifests: bool = False,
+    region: Optional[str] = None,
 ) -> Dict[str, bytes]:
     """Return {relative key: file bytes} for one run.
 
@@ -181,6 +182,8 @@ def build_export(
         "review_queue_rows": len(review_rows),
         "decision_mix": metrics["decision_mix"],
     }
+    if region:
+        summary["region"] = region
 
     files: Dict[str, bytes] = {
         f"results/run_id={run_id}/results.csv": _csv_bytes(out_fields, export_rows),

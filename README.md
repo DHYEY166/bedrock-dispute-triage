@@ -58,6 +58,29 @@ dispute-triage run --mock
 
 `--mock` makes no AWS calls. A small rule script stands in for the model. It only proves the plumbing works. Mock results are not model results.
 
+## The interactive app
+
+A Streamlit app lets you click through a run, try your own case, read the rules, and compare two runs. The static `dashboard.html` still works and needs no install.
+
+```bash
+pip install -e ".[ui]"
+dispute-triage run --mock
+dispute-triage app                      # reads out/, opens http://localhost:8501
+# or
+streamlit run app/triage_app.py
+```
+
+Pass `--export-dir` to read runs from another folder and `--port` to change the port. There are four pages.
+
+| Page | What you do there |
+| --- | --- |
+| Overview | Pick a run. Click a bar, a confusion matrix square or a rule bar to filter the case table. Open a case to see its facts, quotes, rule path and checker result |
+| Try a case | Edit one dispute and watch rules P1 to P9 decide it, step by step. Rules only mode is free and makes no AWS calls. Live Ergo mode runs the real pipeline for that one case |
+| Policy explorer | Read each rule in order, with a plain description and an example case from the data |
+| Run compare | Pick two runs and see where their decisions differ |
+
+Live Ergo mode needs `AWS_PROFILE` and the us-east-1 Region. The Run button stays off until they are set. See [docs/app.md](docs/app.md) for the details.
+
 ## Connect to Amazon Quick
 
 Detailed steps for all three paths are in [docs/quick-setup.md](docs/quick-setup.md).
@@ -123,7 +146,8 @@ The checker is on by default, so each case makes at least two Ergo calls (the de
 | `dispute-triage triage` | Decide each case. Write `out/results.csv` and the Quick export |
 | `dispute-triage eval` | Score a results CSV. Write `out/eval_report.md` |
 | `dispute-triage run` | Triage, then eval |
-| `dispute-triage dashboard` | Rebuild the dashboard and the Quick pack from existing runs |
+| `dispute-triage dashboard` | Rebuild the dashboard and the Quick pack from existing runs. Add `--region us-east-1` to label an older run that did not record its Region |
+| `dispute-triage app` | Open the interactive app. Needs `pip install -e ".[ui]"` |
 | `dispute-triage mcp` | Run the local MCP server (stdio) that the Quick desktop app connects to |
 | `dispute-triage quick-connect` | Print the MCP config for the Quick desktop app and copy it to the clipboard |
 | `dispute-triage generate-data` | Rewrite the synthetic cases and labels |
@@ -200,7 +224,11 @@ The reply must be strict JSON with a value, a quote and the source field for eac
 - P4 (signed delivery proof) needs `signed_delivery_proof = yes`, quoted from the merchant evidence, and the reason `item_not_received`. The customer saying "someone signed for it" is not proof.
 - P2 (small amounts) stays data only.
 
-**3. Checker and retry.** The rules engine (`policy_engine.py`) decides the case from the data plus the two facts. If Ergo agrees, the route is `accept`. If not, Ergo gets one retry that shows the rule id, the rule decision and the facts. In agent mode the retry continues the same Converse conversation. If Ergo then agrees, the route is `accept`. If it still disagrees, the route is `human_review`. The `decision` column always keeps Ergo's latest valid decision. The rule decision is never written over it, and it sits in its own column.
+**3. Checker and retry.** The rules engine (`policy_engine.py`) decides the case from the data plus the two facts. If Ergo agrees, the route is `accept`. If not, Ergo gets one retry that shows the facts, but not the rules' decision or the rule id. In agent mode the retry continues the same Converse conversation. If Ergo then agrees, the route is `accept`. If it still disagrees, the route is `human_review`. The `decision` column always keeps Ergo's latest valid decision. The rule decision is never written over it, and it sits in its own column.
+
+**The retry does not reveal the answer.** The retry tells Ergo that its decision does not match the policy rules. It shows Ergo's own decision, the judgment facts with their quotes, and the structured facts. It does not say what the rules decided or which rule decided. Ergo has to read the policy again and decide for itself.
+
+Why: a retry that names the rules' decision lets the model copy it instead of checking the policy. A model comparison with the checker run both ways, on 74 synthetic cases (40 original and 34 holdout), showed this. With the answer in the retry, weaker models scored much higher than without it: Mistral Large 3 went from 90.5% to 100%, Nova 2 Lite from 77.0% to 96.0%, DeepSeek V3.2 from 74.3% to 91.9%, and Qwen3 32B from 83.8% to 96.0%. The stronger models were unchanged. So the score with the answer in the retry measured copying, not judgment. The rules' decision is still saved and shown to people, in the `rule_decision` and `rule_id` columns and in the app.
 
 **4. Never crash.** A broken row (a missing or non-numeric field, a short row), a failed extraction, an invalid reply after the repair, or an unexpected error affects only that case. It gets route `human_review` with the reason in `error`, and the run goes on. Only setup errors such as access denied stop a run.
 
@@ -248,7 +276,7 @@ Each folder holds one kind of CSV with the same columns in every run, because a 
 
 Each run also builds:
 
-- `out/dashboard/dashboard.html`, a single offline file (charts included, no internet needed), plus PNG copies in `out/dashboard/png/`.
+- `out/dashboard/dashboard.html`, a single offline file (charts included, no internet needed), plus PNG copies in `out/dashboard/png/`. It has a run header (run id, model, Region, date, mode), eight key number cards, decision charts, a per-rule table, a Checker panel and a case table you can sort, filter and expand. The colors and fonts are in [docs/design.md](docs/design.md).
 - `out/quick_pack/run_id=<RUN_ID>/` with two files: `quick_pack.xlsx` (sheets Results, Review queue, Summary, Tool trace, Policy) and `dashboard.pdf`.
 
 ## Sample output (MOCK, not Ergo)
@@ -371,7 +399,12 @@ src/dispute_triage/
   schema.py     output schema and validator
   evaluate.py   metrics and the Markdown report
   export.py     Quick export, review queue, manifests, S3 upload
-  dashboard.py  offline HTML dashboard and PNG charts
+  dashboard.py  run loading, metrics, charts and PNG export
+  dashboard_html.py  the offline HTML page
+  ui_core.py    pure helpers for the app: filters, case form, what-if, compare
+  live.py       one live case through the real pipeline
+  webapp/       the Streamlit pages, charts and styles
+  theme.py      one palette and font stack for the page, charts and PDF
   quickpack.py  two-file Quick pack (xlsx + pdf)
   mcp_server.py local MCP server for the Quick desktop app
   quickconnect.py  MCP config for the Quick desktop app
@@ -379,7 +412,8 @@ src/dispute_triage/
   config.py     defaults and environment variables
   datagen.py    synthetic cases    labels.py  rule-based labels
 data/           policy.md, policy_rules.yaml, disputes.csv (synthetic, 40 labeled rows), holdout/ (34 hand-labeled rows)
-docs/           aws-setup.md, quick-setup.md, quick-prompts.md
+app/            triage_app.py, the file that streamlit run opens
+docs/           app.md, aws-setup.md, quick-setup.md, quick-prompts.md
 examples/       a mock run
 tests/          pytest, with a mocked Bedrock client
 ```

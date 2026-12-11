@@ -1,7 +1,7 @@
 """The checker wired into runs (phase 3, part C) and the raw reply log (part D), written before the code.
 
 After Ergo decides, facts are extracted and the policy rules check the decision. If they disagree, Ergo gets
-one retry that shows the rule result and the facts. If they still disagree the route is human_review, and
+one retry that shows the facts, but not the rules' decision. If they still disagree the route is human_review, and
 Ergo's own decision stays recorded. Nothing is silently overridden.
 
 Fake backends only. No AWS calls.
@@ -86,7 +86,9 @@ def test_disagreement_triggers_one_retry_that_shows_the_rule_result_and_the_fact
     row = one(row_by_id("D-1033"), b, policy, rules)
     assert b.kinds() == ["decision", "extraction", "decision"]
     retry_text = b.calls[2][2][-1]["text"]
-    assert "P2" in retry_text and "auto_credit" in retry_text
+    # Changed: the retry no longer tells the model the rules' decision (auto_credit) or the rule (P2).
+    assert "Rules decision" not in retry_text and "P2" not in retry_text
+    assert "Your decision: human_review" in retry_text
     assert "same_order_duplicate" in retry_text and "signed_delivery_proof" in retry_text
     assert true(col(row, "checker_retry")) and true(col(row, "checker_agrees"))
     assert col(row, "route") == "accept"
@@ -241,7 +243,8 @@ def test_agent_mode_retries_once_after_a_disagreement(policy, rules):
     row = agent_one(row_by_id("D-1033"), b, policy, rules)
     assert b.events == ["converse", "complete", "converse"]
     last_user = b.sent[-1][-1]["content"][0]["text"]
-    assert "P2" in last_user and "auto_credit" in last_user and "signed_delivery_proof" in last_user
+    # Changed: the retry no longer tells the model the rules' decision (auto_credit) or the rule (P2).
+    assert "Rules decision" not in last_user and "P2" not in last_user and "signed_delivery_proof" in last_user
     assert true(col(row, "checker_retry")) and true(col(row, "checker_agrees"))
     assert (row["decision"], col(row, "route")) == ("auto_credit", "accept")
 
