@@ -123,7 +123,7 @@ The checker is on by default, so each case makes at least two Ergo calls (the de
 | `dispute-triage triage` | Decide each case. Write `out/results.csv` and the Quick export |
 | `dispute-triage eval` | Score a results CSV. Write `out/eval_report.md` |
 | `dispute-triage run` | Triage, then eval |
-| `dispute-triage dashboard` | Rebuild the dashboard and the Quick pack from existing runs |
+| `dispute-triage dashboard` | Rebuild the dashboard and the Quick pack from existing runs. Add `--region us-east-1` to label an older run that did not record its Region |
 | `dispute-triage mcp` | Run the local MCP server (stdio) that the Quick desktop app connects to |
 | `dispute-triage quick-connect` | Print the MCP config for the Quick desktop app and copy it to the clipboard |
 | `dispute-triage generate-data` | Rewrite the synthetic cases and labels |
@@ -248,7 +248,7 @@ Each folder holds one kind of CSV with the same columns in every run, because a 
 
 Each run also builds:
 
-- `out/dashboard/dashboard.html`, a single offline file (charts included, no internet needed), plus PNG copies in `out/dashboard/png/`.
+- `out/dashboard/dashboard.html`, a single offline file (charts included, no internet needed), plus PNG copies in `out/dashboard/png/`. It has a run header (run id, model, Region, date, mode), eight key number cards, decision charts, a per-rule table, a Checker panel and a case table you can sort, filter and expand. The colors and fonts are in [docs/design.md](docs/design.md).
 - `out/quick_pack/run_id=<RUN_ID>/` with two files: `quick_pack.xlsx` (sheets Results, Review queue, Summary, Tool trace, Policy) and `dashboard.pdf`.
 
 ## Sample output (MOCK, not Ergo)
@@ -371,7 +371,9 @@ src/dispute_triage/
   schema.py     output schema and validator
   evaluate.py   metrics and the Markdown report
   export.py     Quick export, review queue, manifests, S3 upload
-  dashboard.py  offline HTML dashboard and PNG charts
+  dashboard.py  run loading, metrics, charts and PNG export
+  dashboard_html.py  the offline HTML page
+  theme.py      one palette and font stack for the page, charts and PDF
   quickpack.py  two-file Quick pack (xlsx + pdf)
   mcp_server.py local MCP server for the Quick desktop app
   quickconnect.py  MCP config for the Quick desktop app

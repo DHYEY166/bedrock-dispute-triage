@@ -196,14 +196,8 @@ def _fmt_ms(v: Optional[float]) -> str:
 
 
 def _pdf_font() -> str:
-    """Inter when it is installed, else the default font that ships with matplotlib."""
-    try:
-        from matplotlib import font_manager
-
-        font_manager.findfont("Inter", fallback_to_default=False)
-        return "Inter"
-    except Exception:
-        return "DejaVu Sans"
+    """DejaVu Sans ships with matplotlib, so the PDF looks the same on every computer and bold text works."""
+    return "DejaVu Sans"
 
 
 def _box(fig: Any, x: float, y: float, w: float, h: float, face: str = theme.CARD, edge: str = theme.LINE) -> None:
@@ -283,7 +277,7 @@ def _chart_image(fig_plotly: Any, tmp_dir: str, name: str) -> Optional[Any]:
     import matplotlib.image as mpimg
 
     path = os.path.join(tmp_dir, f"{name}.png")
-    if not png_for(fig_plotly, path, width=1000, height=470):
+    if not png_for(fig_plotly, path, width=760, height=360):
         return None
     return mpimg.imread(path)
 
@@ -310,36 +304,56 @@ def _style_table_cells(table: Any) -> None:
             cell.set_facecolor(theme.CARD)
 
 
+def _wrap_lines(text: str, width: int) -> List[str]:
+    return textwrap.wrap(text, width) or [""] if width else [text]
+
+
+def _row_lines(row: Mapping[str, Any], columns: Sequence[Any]) -> int:
+    return max(len(_wrap_lines(str(row.get(key, "")), wrap)) for _, key, wrap, _ in columns)
+
+
+def _paginate(rows: Sequence[Mapping[str, Any]], columns: Sequence[Any], budget: float) -> List[List[Mapping[str, Any]]]:
+    """Split rows into pages so that the wrapped rows fit the height budget (axes units)."""
+    pages: List[List[Mapping[str, Any]]] = [[]]
+    used = 0.0
+    for r in rows:
+        h = 0.028 * _row_lines(r, columns) + 0.016
+        if pages[-1] and used + h > budget:
+            pages.append([])
+            used = 0.0
+        pages[-1].append(r)
+        used += h
+    return pages
+
+
 def _table_pages(pdf: Any, run: Run, title: str, columns: Sequence[Any], rows: Sequence[Mapping[str, Any]],
-                 empty: str, per_page: int = 20) -> None:
+                 empty: str) -> None:
+    """columns: (header, key, wrap width in characters or 0, column width as a share of the table)."""
     import matplotlib.pyplot as plt
 
-    chunks = [rows[i:i + per_page] for i in range(0, len(rows), per_page)] or [[]]
+    height = 0.78 if not run.is_mock else 0.74
+    chunks = _paginate(rows, columns, budget=0.93 - 0.036) if rows else [[]]
     for page_no, chunk in enumerate(chunks, 1):
         fig = plt.figure(figsize=(11.69, 8.27))  # A4 landscape
         fig.patch.set_facecolor(theme.CARD)
         suffix = f" (page {page_no} of {len(chunks)})" if len(chunks) > 1 else ""
         _header(fig, run, title + suffix)
-        ax = fig.add_axes([0.04, 0.05, 0.92, 0.78 if not run.is_mock else 0.74])
+        ax = fig.add_axes([0.04, 0.05, 0.92, height])
         ax.axis("off")
         if not chunk:
             ax.text(0.0, 0.95, empty, fontsize=10, color=theme.MUTED, va="top")
         else:
-            cell_text = []
-            for r in chunk:
-                line = []
-                for _, key, width in columns:
-                    text = str(r.get(key, ""))
-                    line.append("\n".join(textwrap.wrap(text, width)) if width else text)
-                cell_text.append(line)
-            table = ax.table(cellText=cell_text, colLabels=[c[0] for c in columns], loc="upper left",
-                             cellLoc="left", colLoc="left")
+            cell_text = [["\n".join(_wrap_lines(str(r.get(key, "")), wrap)) for _, key, wrap, _ in columns] for r in chunk]
+            heights = [0.036] + [0.028 * _row_lines(r, columns) + 0.016 for r in chunk]
+            total = sum(heights)
+            table = ax.table(cellText=cell_text, colLabels=[c[0] for c in columns], bbox=[0, 1 - total, 1, total],
+                             cellLoc="left", colLoc="left", colWidths=[c[3] for c in columns])
             table.auto_set_font_size(False)
             table.set_fontsize(7.5)
             _style_table_cells(table)
             for (row_i, _), cell in table.get_celld().items():
-                lines = cell.get_text().get_text().count("\n") + 1
-                cell.set_height(0.034 * lines + 0.012)
+                cell.set_height(heights[row_i])
+                cell.PAD = 0.03
         _save(pdf, fig)
 
 
@@ -371,7 +385,7 @@ def _rules_page(pdf: Any, run: Run) -> None:
         bottom = top - 0.06
     fig.text(0.04, bottom - 0.035, "Cases by policy rule", fontsize=11, weight="bold", color=theme.INK)
     rules = rule_breakdown(run)
-    ax = fig.add_axes([0.04, 0.05, 0.92, max(bottom - 0.10, 0.2) - 0.05])
+    ax = fig.add_axes([0.04, 0.05, 0.92, max(bottom - 0.10, 0.2)])
     ax.axis("off")
     if not rules:
         ax.text(0.0, 0.95, "No rule data in this run.", fontsize=10, color=theme.MUTED, va="top")
@@ -379,14 +393,17 @@ def _rules_page(pdf: Any, run: Run) -> None:
         cell_text = [[r["rule"], r["outcome"] or "n/a", str(r["cases"]),
                       f'{r["correct"]}/{r["labeled"]}' if r["labeled"] else "n/a",
                       str(r["accepted"]), str(r["to_review"])] for r in rules[:14]]
+        row_h = 0.048
+        total = row_h * (len(cell_text) + 1)
         table = ax.table(cellText=cell_text,
                          colLabels=["Rule", "Rule outcome", "Cases", "Correct", "Accepted", "To a person"],
-                         loc="upper left", cellLoc="left", colLoc="left")
+                         bbox=[0, 1 - total, 1, total], cellLoc="left", colLoc="left")
         table.auto_set_font_size(False)
-        table.set_fontsize(8)
+        table.set_fontsize(9)
         _style_table_cells(table)
         for (_, _), cell in table.get_celld().items():
-            cell.set_height(0.04)
+            cell.set_height(row_h)
+            cell.PAD = 0.03
     _save(pdf, fig)
 
 
@@ -401,7 +418,7 @@ def build_pdf(runs: Sequence[Run], run: Run) -> bytes:
 
     figs = build_figures(runs, run)
     buf = io.BytesIO()
-    with matplotlib.rc_context({"font.family": _pdf_font(), "pdf.fonttype": 42}), \
+    with matplotlib.rc_context({"font.family": _pdf_font()}), \
             tempfile.TemporaryDirectory() as tmp, PdfPages(buf) as pdf:
         # Page 1: KPIs and four key charts
         fig = plt.figure(figsize=(11.69, 8.27))
@@ -443,9 +460,10 @@ def build_pdf(runs: Sequence[Run], run: Run) -> bytes:
 
         # Review queue
         review_cols = [
-            ("Case", "dispute_id", 0), ("Amount (USD)", "amount_usd", 0), ("Customer reason", "customer_reason", 18),
-            ("Model decision", "decision", 0), ("Confidence", "confidence", 0), ("Clause", "policy_clause", 0),
-            ("Reason given by model", "reason", 48), ("Review reason", "review_reason", 16),
+            ("Case", "dispute_id", 0, 0.07), ("Amount", "amount_usd", 0, 0.08),
+            ("Customer reason", "customer_reason", 20, 0.13), ("Model decision", "decision", 0, 0.11),
+            ("Confidence", "confidence", 0, 0.08), ("Clause", "policy_clause", 0, 0.06),
+            ("Reason given by model", "reason", 52, 0.35), ("Review reason", "review_reason", 17, 0.12),
         ]
         _table_pages(pdf, run, "Review queue", review_cols, review_queue(run),
                      "No cases were flagged for review in this run.")
@@ -457,9 +475,9 @@ def build_pdf(runs: Sequence[Run], run: Run) -> bytes:
             d["_pred"] = predicted(d)
             mm.append(d)
         mm_cols = [
-            ("Case", "dispute_id", 0), ("Label", "label", 0), ("Model decision", "_pred", 0),
-            ("Confidence", "confidence", 0), ("Clause", "policy_clause", 0),
-            ("Reason given by model", "reason", 60),
+            ("Case", "dispute_id", 0, 0.08), ("Label", "label", 0, 0.14), ("Model decision", "_pred", 0, 0.14),
+            ("Confidence", "confidence", 0, 0.09), ("Clause", "policy_clause", 0, 0.07),
+            ("Reason given by model", "reason", 64, 0.48),
         ]
         _table_pages(pdf, run, "Mismatches", mm_cols, mm, "Every labeled case matched its label.")
     return buf.getvalue()
