@@ -60,3 +60,24 @@ A decision that a different policy adds gets one of these extra colors: `#0f766e
 - No emoji, no logos, no images in the page. Everything works offline.
 - Case rows expand to show the customer text, the merchant evidence, the lookup evidence, the extracted facts, the model reason and the checker result.
 - Old runs that lack a column still render. Missing values show as "n/a" or "Not recorded".
+
+## The interactive app
+
+The Streamlit app uses the same palette, the same font and the same decision colors as the dashboard. The theme file `.streamlit/config.toml` and the command line theme flags are both made from `theme.py`.
+
+### Rule trace
+
+The trace on the Try a case page lists the rules in policy order, one card each, joined by a vertical line. A step has one of three states.
+
+- pass: the rule matched and decided the case. The marker is a green check and the card has an accent border.
+- fail: the rule was checked and did not match. The marker is a red cross. Each condition shows its actual value.
+- skip: an earlier rule decided, so the rule was not needed. The marker is a dashed circle and the card is dimmed. A note says "would also match" when it did.
+
+States use color and a symbol, so they do not depend on color alone.
+
+### Layout rules
+
+- Pages use a wide layout with a sidebar for the page list and the Runs folder.
+- Charts sit in bordered cards. A click on a chart changes the filters under Cases.
+- The mock banner shows on every page that shows a mock run.
+- Live mode shows its setup steps instead of a broken button when AWS is not set up.

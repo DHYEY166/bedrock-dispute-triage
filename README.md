@@ -58,6 +58,29 @@ dispute-triage run --mock
 
 `--mock` makes no AWS calls. A small rule script stands in for the model. It only proves the plumbing works. Mock results are not model results.
 
+## The interactive app
+
+A Streamlit app lets you click through a run, try your own case, read the rules, and compare two runs. The static `dashboard.html` still works and needs no install.
+
+```bash
+pip install -e ".[ui]"
+dispute-triage run --mock
+dispute-triage app                      # reads out/, opens http://localhost:8501
+# or
+streamlit run app/triage_app.py
+```
+
+Pass `--export-dir` to read runs from another folder and `--port` to change the port. There are four pages.
+
+| Page | What you do there |
+| --- | --- |
+| Overview | Pick a run. Click a bar, a confusion matrix square or a rule bar to filter the case table. Open a case to see its facts, quotes, rule path and checker result |
+| Try a case | Edit one dispute and watch rules P1 to P9 decide it, step by step. Rules only mode is free and makes no AWS calls. Live Ergo mode runs the real pipeline for that one case |
+| Policy explorer | Read each rule in order, with a plain description and an example case from the data |
+| Run compare | Pick two runs and see where their decisions differ |
+
+Live Ergo mode needs `AWS_PROFILE` and the us-east-1 Region. The Run button stays off until they are set. See [docs/app.md](docs/app.md) for the details.
+
 ## Connect to Amazon Quick
 
 Detailed steps for all three paths are in [docs/quick-setup.md](docs/quick-setup.md).
@@ -124,6 +147,7 @@ The checker is on by default, so each case makes at least two Ergo calls (the de
 | `dispute-triage eval` | Score a results CSV. Write `out/eval_report.md` |
 | `dispute-triage run` | Triage, then eval |
 | `dispute-triage dashboard` | Rebuild the dashboard and the Quick pack from existing runs. Add `--region us-east-1` to label an older run that did not record its Region |
+| `dispute-triage app` | Open the interactive app. Needs `pip install -e ".[ui]"` |
 | `dispute-triage mcp` | Run the local MCP server (stdio) that the Quick desktop app connects to |
 | `dispute-triage quick-connect` | Print the MCP config for the Quick desktop app and copy it to the clipboard |
 | `dispute-triage generate-data` | Rewrite the synthetic cases and labels |
@@ -373,6 +397,9 @@ src/dispute_triage/
   export.py     Quick export, review queue, manifests, S3 upload
   dashboard.py  run loading, metrics, charts and PNG export
   dashboard_html.py  the offline HTML page
+  ui_core.py    pure helpers for the app: filters, case form, what-if, compare
+  live.py       one live case through the real pipeline
+  webapp/       the Streamlit pages, charts and styles
   theme.py      one palette and font stack for the page, charts and PDF
   quickpack.py  two-file Quick pack (xlsx + pdf)
   mcp_server.py local MCP server for the Quick desktop app
@@ -381,7 +408,8 @@ src/dispute_triage/
   config.py     defaults and environment variables
   datagen.py    synthetic cases    labels.py  rule-based labels
 data/           policy.md, policy_rules.yaml, disputes.csv (synthetic, 40 labeled rows), holdout/ (34 hand-labeled rows)
-docs/           aws-setup.md, quick-setup.md, quick-prompts.md
+app/            triage_app.py, the file that streamlit run opens
+docs/           app.md, aws-setup.md, quick-setup.md, quick-prompts.md
 examples/       a mock run
 tests/          pytest, with a mocked Bedrock client
 ```
