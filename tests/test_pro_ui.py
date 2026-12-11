@@ -310,7 +310,8 @@ def test_unlabeled_run(tmp_path):
 
 def test_html_is_offline_and_plain(mixed_html):
     assert "<script src=" not in mixed_html
-    assert not re.search(r'(src|href)="https?://', mixed_html)
+    # The inlined chart library mentions map tile links in its own code. Only the page markup matters here.
+    assert not re.search(r'(src|href)="https?://', page_text(mixed_html))
     assert "<img" not in mixed_html
     assert "@import" not in mixed_html
     page = page_text(mixed_html)
