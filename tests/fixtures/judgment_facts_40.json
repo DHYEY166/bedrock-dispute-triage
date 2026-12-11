@@ -1,0 +1,482 @@
+{
+ "D-1001": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1002": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1003": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1004": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "yes",
+   "quote": "signed delivery proof attached",
+   "source": "merchant_evidence"
+  }
+ },
+ "D-1005": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1006": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1007": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1008": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "yes",
+   "quote": "signed delivery proof attached",
+   "source": "merchant_evidence"
+  }
+ },
+ "D-1009": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1010": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1011": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1012": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1013": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1014": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1015": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1016": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1017": {
+  "same_order_duplicate": {
+   "value": "yes",
+   "quote": "charged twice for the same order",
+   "source": "customer_narrative"
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1018": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "yes",
+   "quote": "signed delivery proof attached",
+   "source": "merchant_evidence"
+  }
+ },
+ "D-1019": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1020": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1021": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1022": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1023": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1024": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1025": {
+  "same_order_duplicate": {
+   "value": "yes",
+   "quote": "charged twice for the same order",
+   "source": "customer_narrative"
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1026": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "yes",
+   "quote": "signed delivery proof attached",
+   "source": "merchant_evidence"
+  }
+ },
+ "D-1027": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "yes",
+   "quote": "signed delivery proof attached",
+   "source": "merchant_evidence"
+  }
+ },
+ "D-1028": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1029": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "yes",
+   "quote": "signed delivery proof attached",
+   "source": "merchant_evidence"
+  }
+ },
+ "D-1030": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1031": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1032": {
+  "same_order_duplicate": {
+   "value": "yes",
+   "quote": "charged twice for the same order",
+   "source": "customer_narrative"
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1033": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1034": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1035": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1036": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "yes",
+   "quote": "signed delivery proof attached",
+   "source": "merchant_evidence"
+  }
+ },
+ "D-1037": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "D-1038": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "yes",
+   "quote": "signed delivery proof attached",
+   "source": "merchant_evidence"
+  }
+ },
+ "D-1039": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "yes",
+   "quote": "signed delivery proof attached",
+   "source": "merchant_evidence"
+  }
+ },
+ "D-1040": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ }
+}

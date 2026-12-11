@@ -106,6 +106,153 @@ def _assistant_message(blocks: List[Dict[str, Any]]) -> Dict[str, Any]:
     return {"role": "assistant", "content": blocks}
 
 
+class AgentConversation:
+    """One case's Converse conversation with the tool loop. It can be continued for the checker retry.
+
+    Tokens, cost, latency and the tool trace are summed over every turn, including the retry.
+    """
+
+    def __init__(self, backend: Any, policy: str, case: Dict[str, Any], store: LookupStore,
+                 max_tool_turns: int = DEFAULT_MAX_TOOL_TURNS, decisions: Optional[Sequence[str]] = None,
+                 system: str = AGENT_SYSTEM, raw_log: Any = None):
+        self.backend, self.store, self.system = backend, store, system
+        self.max_tool_turns, self.decisions, self.raw_log = max_tool_turns, decisions, raw_log
+        self.dispute_id = str(case.get("dispute_id", "") or "")
+        view = agent_case_view(case, store.ids_for_dispute(self.dispute_id))
+        self.messages: List[Dict[str, Any]] = [
+            {"role": "user", "content": [{"text": build_agent_prompt(policy, view, decisions)}]}
+        ]
+        self.tools = tool_specs()
+        self.in_tok = self.out_tok = 0
+        self.latency = 0.0
+        self.tool_turns = self.model_turns = 0
+        self.trace: List[Dict[str, Any]] = []
+        self.tools_used: List[str] = []
+        self.usage = Usage()
+        self.usage_by_turn: List[Dict[str, Any]] = []
+        self.cap_hit = False
+        self.last_blocks: List[Dict[str, Any]] = []
+        self.t_start = time.perf_counter()
+
+    def _turn(self) -> TurnReply:
+        """One model turn, with token and latency accounting."""
+        self.model_turns += 1
+        if callable(getattr(self.backend, "converse_turn", None)) and not _is_test_double(self.backend):
+            turn = self.backend.converse_turn(self.system, self.messages, self.tools)
+        else:
+            # Backend without Converse tool use (for example a test double): answer without tools.
+            plain = self.backend.complete(self.system, self.messages)
+            turn = TurnReply(text=plain.text, content_blocks=[{"text": plain.text}], tool_uses=[],
+                             stop_reason="end_turn", input_tokens=plain.input_tokens,
+                             output_tokens=plain.output_tokens, latency_ms=plain.latency_ms)
+        self.in_tok += turn.input_tokens
+        self.out_tok += turn.output_tokens
+        self.latency += turn.latency_ms
+        u = turn_usage(turn)
+        self.usage = self.usage + u
+        self.usage_by_turn.append({
+            "model_turn": self.model_turns,
+            "input_tokens_total": u.input_tokens,
+            "uncached_input_tokens": u.uncached_input_tokens,
+            "cache_read_tokens": u.cache_read_tokens,
+            "cache_write_tokens": u.cache_write_tokens,
+            "output_tokens": u.output_tokens,
+            "raw_usage": u.raw,
+        })
+        return turn
+
+    def _run_tools(self, turn: TurnReply) -> bool:
+        """Answer the tool calls of one turn. Returns False when the model keeps calling tools past the cap."""
+        self.tool_turns += 1
+        self.messages.append(_assistant_message(turn.content_blocks))
+        results = []
+        over_cap = self.tool_turns > self.max_tool_turns
+        for tu in turn.tool_uses:
+            if over_cap:
+                self.cap_hit = True
+                payload = {"error": f"tool turn limit of {self.max_tool_turns} reached. Give your final JSON decision now."}
+                status = "error"
+            else:
+                payload = run_tool(self.store, tu["name"], tu["input"])
+                status = "error" if "error" in payload else "success"
+                if tu["name"] not in self.tools_used:
+                    self.tools_used.append(tu["name"])
+            self.trace.append({"turn": self.tool_turns, "tool": tu["name"], "input": tu["input"],
+                               "status": status, "output": payload})
+            results.append({"toolResult": {"toolUseId": tu["tool_use_id"], "content": [{"json": payload}],
+                                           "status": status}})
+        self.messages.append({"role": "user", "content": results})
+        return not (over_cap and self.tool_turns > self.max_tool_turns + 1)
+
+    def until_final(self, stage: str, allow_repair: bool) -> Tuple[Optional[Dict[str, Any]], List[str], str, bool]:
+        """Run turns until the model gives a final reply. Returns (decision, evidence, error, repaired).
+
+        decision is None when the reply stays invalid, the backend has a transient error or the tool cap
+        is passed. Each final reply is written to the raw log under stage. FatalBackendError is raised.
+        """
+        repairs = attempt = 0
+        while True:
+            try:
+                turn = self._turn()
+            except TransientBackendError as e:
+                return None, [], str(e), repairs > 0
+            if turn.tool_uses:
+                if not self._run_tools(turn):
+                    return None, [], f"tool turn limit of {self.max_tool_turns} exceeded", repairs > 0
+                continue
+            attempt += 1
+            if self.raw_log is not None:
+                self.raw_log.write(self.dispute_id, stage, attempt, turn.text)
+            self.last_blocks = turn.content_blocks or [{"text": turn.text or "(empty reply)"}]
+            try:
+                obj = extract_json(turn.text)
+                decision = validate_decision(obj, self.decisions)
+            except SchemaError as e:
+                if allow_repair and repairs == 0:
+                    repairs += 1
+                    self.messages.append(_assistant_message(self.last_blocks))
+                    self.messages.append({"role": "user", "content": [{"text":
+                        f"Your last reply was not valid: {e}\nReply again with ONE corrected JSON object and nothing else."}]})
+                    continue
+                return None, [], str(e), repairs > 0
+            ev = obj.get("evidence", []) if isinstance(obj, dict) else []
+            return decision, ([str(x) for x in ev] if isinstance(ev, list) else []), "", repairs > 0
+
+    def ask_again(self, text: str) -> None:
+        """Continue the same conversation: the model's last reply, then a new user message."""
+        self.messages.append(_assistant_message(self.last_blocks or [{"text": "(empty reply)"}]))
+        self.messages.append({"role": "user", "content": [{"text": text}]})
+
+    def result(self, decision: Optional[Dict[str, Any]], evidence: List[str], error: str, repaired: bool,
+               price_override: Optional[Tuple[float, float]] = None) -> AgentResult:
+        u = self.usage
+        cost = estimate_cost_with_cache(self.backend.model_id, u.uncached_input_tokens, u.cache_read_tokens,
+                                        u.cache_write_tokens, self.out_tok, price_override)
+        tool_calls = sum(1 for t in self.trace
+                         if not (t["status"] == "error" and "tool turn limit" in str(t["output"].get("error", ""))))
+        common = dict(
+            attempts=self.model_turns, model_turns=self.model_turns, input_tokens=self.in_tok,
+            output_tokens=self.out_tok, cost_usd=cost,
+            latency_ms=self.latency if self.latency else (time.perf_counter() - self.t_start) * 1000,
+            tool_calls=tool_calls, tool_turns=min(self.tool_turns, self.max_tool_turns + 1),
+            tools_used=list(self.tools_used), tool_trace=self.trace, tool_cap_hit=self.cap_hit,
+            uncached_input_tokens=u.uncached_input_tokens, cache_read_tokens=u.cache_read_tokens,
+            cache_write_tokens=u.cache_write_tokens, usage_by_turn=self.usage_by_turn,
+        )
+        if decision is None:
+            return AgentResult(
+                decision=FALLBACK_DECISION, confidence=None, policy_clause="",
+                reason=f"triage error: {error}"[:200], missing_info=[], evidence=[],
+                valid_json=False, repaired=False, error=error[:200], **common,
+            )
+        return AgentResult(
+            decision=decision["decision"], confidence=decision["confidence"],
+            policy_clause=decision["policy_clause"], reason=decision["reason"],
+            missing_info=decision["missing_info"], evidence=evidence,
+            valid_json=True, repaired=repaired, error="", **common,
+        )
+
+
 def run_agent_case(
     backend: Any,
     policy: str,
@@ -115,130 +262,45 @@ def run_agent_case(
     price_override: Optional[Tuple[float, float]] = None,
     decisions: Optional[Sequence[str]] = None,
     system: str = AGENT_SYSTEM,
+    raw_log: Any = None,
 ) -> AgentResult:
     """Decide one case with tools. FatalBackendError is raised to the caller."""
-    ids = store.ids_for_dispute(str(case.get("dispute_id", "")))
-    view = agent_case_view(case, ids)
-    messages: List[Dict[str, Any]] = [
-        {"role": "user", "content": [{"text": build_agent_prompt(policy, view, decisions)}]}
-    ]
-    tools = tool_specs()
-    in_tok = out_tok = 0
-    latency = 0.0
-    tool_turns = 0
-    repairs = 0
-    attempts = 0
-    model_turns = 0
-    trace: List[Dict[str, Any]] = []
-    tools_used: List[str] = []
-    usage_total = Usage()
-    usage_by_turn: List[Dict[str, Any]] = []
-    decision: Optional[Dict[str, Any]] = None
-    evidence: List[str] = []
-    error = ""
-    cap_hit = False
-    t_start = time.perf_counter()
+    conv = AgentConversation(backend, policy, case, store, max_tool_turns, decisions, system, raw_log)
+    return conv.result(*conv.until_final("agent_final", allow_repair=True), price_override=price_override)
 
-    while True:
-        model_turns += 1
-        try:
-            if callable(getattr(backend, "converse_turn", None)) and not _is_test_double(backend):
-                turn = backend.converse_turn(system, messages, tools)
-            else:
-                # Backend without Converse tool use (for example a test double): answer without tools.
-                plain = backend.complete(system, messages)
-                turn = TurnReply(text=plain.text, content_blocks=[{"text": plain.text}], tool_uses=[],
-                                 stop_reason="end_turn", input_tokens=plain.input_tokens,
-                                 output_tokens=plain.output_tokens, latency_ms=plain.latency_ms)
-        except TransientBackendError as e:
-            error = str(e)
-            break
-        in_tok += turn.input_tokens
-        out_tok += turn.output_tokens
-        latency += turn.latency_ms
-        u = turn_usage(turn)
-        usage_total = usage_total + u
-        usage_by_turn.append({
-            "model_turn": model_turns,
-            "input_tokens_total": u.input_tokens,
-            "uncached_input_tokens": u.uncached_input_tokens,
-            "cache_read_tokens": u.cache_read_tokens,
-            "cache_write_tokens": u.cache_write_tokens,
-            "output_tokens": u.output_tokens,
-            "raw_usage": u.raw,
-        })
 
-        if turn.tool_uses:
-            tool_turns += 1
-            messages.append(_assistant_message(turn.content_blocks))
-            results = []
-            over_cap = tool_turns > max_tool_turns
-            for tu in turn.tool_uses:
-                if over_cap:
-                    cap_hit = True
-                    payload = {"error": f"tool turn limit of {max_tool_turns} reached. Give your final JSON decision now."}
-                    status = "error"
-                else:
-                    payload = run_tool(store, tu["name"], tu["input"])
-                    status = "error" if "error" in payload else "success"
-                    if tu["name"] not in tools_used:
-                        tools_used.append(tu["name"])
-                trace.append({
-                    "turn": tool_turns,
-                    "tool": tu["name"],
-                    "input": tu["input"],
-                    "status": status,
-                    "output": payload,
-                })
-                results.append({"toolResult": {"toolUseId": tu["tool_use_id"], "content": [{"json": payload}],
-                                               "status": status}})
-            messages.append({"role": "user", "content": results})
-            if over_cap and tool_turns > max_tool_turns + 1:
-                error = f"tool turn limit of {max_tool_turns} exceeded"
-                break
-            continue
+def check_agent_case(conv: AgentConversation, case: Dict[str, Any], rules: Any,
+                     first: Tuple[Optional[Dict[str, Any]], List[str], str, bool],
+                     price_override: Optional[Tuple[float, float]] = None) -> Tuple[AgentResult, Dict[str, Any]]:
+    """Run the policy checker after the agent's decision. A retry continues the same conversation."""
+    from dispute_triage.checker import add_usage, checker_columns, run_checker
 
-        # No tool call: this should be the final JSON decision.
-        try:
-            obj = extract_json(turn.text)
-            decision = validate_decision(obj, decisions)
-            ev = obj.get("evidence", []) if isinstance(obj, dict) else []
-            evidence = [str(x) for x in ev] if isinstance(ev, list) else []
-            error = ""
-            break
-        except SchemaError as e:
-            error = str(e)
-            if repairs == 0:
-                repairs += 1
-                messages.append(_assistant_message(turn.content_blocks or [{"text": turn.text or "(empty reply)"}]))
-                messages.append({"role": "user", "content": [{"text":
-                    f"Your last reply was not valid: {error}\nReply again with ONE corrected JSON object and nothing else."}]})
-                continue
-            break
-
-    cost = estimate_cost_with_cache(backend.model_id, usage_total.uncached_input_tokens, usage_total.cache_read_tokens,
-                                    usage_total.cache_write_tokens, out_tok, price_override)
-    tool_calls = sum(1 for t in trace if not (t["status"] == "error" and "tool turn limit" in str(t["output"].get("error", ""))))
-    common = dict(
-        attempts=model_turns, model_turns=model_turns, input_tokens=in_tok, output_tokens=out_tok, cost_usd=cost,
-        latency_ms=latency if latency else (time.perf_counter() - t_start) * 1000,
-        tool_calls=tool_calls, tool_turns=min(tool_turns, max_tool_turns + 1), tools_used=tools_used,
-        tool_trace=trace, tool_cap_hit=cap_hit,
-        uncached_input_tokens=usage_total.uncached_input_tokens, cache_read_tokens=usage_total.cache_read_tokens,
-        cache_write_tokens=usage_total.cache_write_tokens, usage_by_turn=usage_by_turn,
-    )
+    decision, evidence, error, repaired = first
     if decision is None:
-        return AgentResult(
-            decision=FALLBACK_DECISION, confidence=None, policy_clause="",
-            reason=f"triage error: {error}"[:200], missing_info=[], evidence=[],
-            valid_json=False, repaired=False, error=error[:200], **common,
-        )
-    return AgentResult(
-        decision=decision["decision"], confidence=decision["confidence"],
-        policy_clause=decision["policy_clause"], reason=decision["reason"],
-        missing_info=decision["missing_info"], evidence=evidence,
-        valid_json=True, repaired=repairs > 0, error="", **common,
-    )
+        return conv.result(*first, price_override=price_override), checker_columns(None)
+    final = [decision, evidence]
+
+    def retry(text: str) -> Optional[Dict[str, Any]]:
+        conv.ask_again(text)
+        new, new_evidence, _, _ = conv.until_final("checker_retry", allow_repair=False)
+        if new is not None:
+            final[:] = [new, new_evidence]
+        return new
+
+    out = run_checker(conv.backend, case, decision["decision"], rules, retry, conv.raw_log)
+    res = conv.result(final[0], final[1], "", repaired, price_override)
+    if out.error:
+        res.error = out.error
+    add_usage(res, out.replies, conv.backend.model_id, price_override)
+    return res, checker_columns(out)
+
+
+def failed_agent_result(error: str) -> AgentResult:
+    """The result for a case that failed in an unexpected way. A person looks at it."""
+    return AgentResult(decision=FALLBACK_DECISION, confidence=None, policy_clause="",
+                       reason=f"triage error: {error}"[:200], missing_info=[], evidence=[], valid_json=False,
+                       repaired=False, attempts=0, model_turns=0, input_tokens=0, output_tokens=0, cost_usd=None,
+                       latency_ms=0.0, error=error[:200])
 
 
 def agent_result_to_row(case, res: AgentResult, backend, tools_on: bool = True):
@@ -275,19 +337,40 @@ def agent_result_to_row(case, res: AgentResult, backend, tools_on: bool = True):
 
 
 def run_agent_triage(backend, policy, cases, store, max_tool_turns=DEFAULT_MAX_TOOL_TURNS, workers=1,
-                     decisions=None, system=AGENT_SYSTEM, traces=None):
+                     decisions=None, system=AGENT_SYSTEM, traces=None, checker=None, raw_log=None):
+    """Agent mode for every case. Rows come back in input order. Only a FatalBackendError stops the run.
+
+    checker (a policy_engine.RuleSet) turns on the policy check after each decision. raw_log (a RawLog)
+    records every final model reply, extraction reply and checker retry reply.
+    """
     from concurrent.futures import ThreadPoolExecutor
 
+    from dispute_triage.checker import checker_columns
+    from dispute_triage.triage import add_columns
+
     def one(case):
-        res = run_agent_case(backend, policy, case, store, max_tool_turns, None, decisions, system)
+        columns = {}
+        try:
+            conv = AgentConversation(backend, policy, case, store, max_tool_turns, decisions, system, raw_log)
+            first = conv.until_final("agent_final", allow_repair=True)
+            if checker is not None:
+                res, columns = check_agent_case(conv, case, checker, first)
+            else:
+                res = conv.result(*first)
+        except FatalBackendError:
+            raise
+        except Exception as e:
+            res = failed_agent_result(f"{type(e).__name__}: {e}")
+            columns = checker_columns(None) if checker is not None else {}
         if traces is not None:
             traces[str(case.get("dispute_id", ""))] = {"tool_calls": res.tool_trace, "usage_by_turn": res.usage_by_turn}
-        row = agent_result_to_row(case, res, backend)
+        row = add_columns(agent_result_to_row(case, res, backend), columns)
         log.info(
-            "%s -> %s (%s) tools=%d [%s] tokens in/out=%d/%d cost=%s latency=%.0fms",
+            "%s -> %s (%s) tools=%d [%s] tokens in/out=%d/%d cost=%s latency=%.0fms%s",
             case.get("dispute_id"), res.decision, res.policy_clause or "-", res.tool_calls,
             ", ".join(res.tools_used) or "-", res.input_tokens, res.output_tokens,
             "n/a" if res.cost_usd is None else "$%.5f" % res.cost_usd, res.latency_ms,
+            " route=" + str(columns["route"]) if columns else "",
         )
         return row
 

@@ -1,0 +1,410 @@
+{
+ "H-2001": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2002": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2003": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2004": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2005": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2006": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2007": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2008": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2009": {
+  "same_order_duplicate": {
+   "value": "yes",
+   "quote": "same order, two minutes apart",
+   "source": "customer_narrative"
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2010": {
+  "same_order_duplicate": {
+   "value": "yes",
+   "quote": "same order, two minutes apart",
+   "source": "customer_narrative"
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2011": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2012": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2013": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2014": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "yes",
+   "quote": "signed delivery proof attached",
+   "source": "merchant_evidence"
+  }
+ },
+ "H-2015": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2016": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2017": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2018": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": "I bought a charger on Monday and a phone case on Wednesday",
+   "source": "customer_narrative"
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2019": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": "I bought a monitor on Monday and a second one for my office on Friday",
+   "source": "customer_narrative"
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2020": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2021": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": "carrier tracking shows delivered",
+   "source": "merchant_evidence"
+  }
+ },
+ "H-2022": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "yes",
+   "quote": "delivery signed for by J. Ramos at the front desk, signature image attached",
+   "source": "merchant_evidence"
+  }
+ },
+ "H-2023": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2024": {
+  "same_order_duplicate": {
+   "value": "yes",
+   "quote": "charged twice for the same order, order number HP-2290, at the same time",
+   "source": "customer_narrative"
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2025": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2026": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "yes",
+   "quote": "signed delivery proof attached",
+   "source": "merchant_evidence"
+  }
+ },
+ "H-2027": {
+  "same_order_duplicate": {
+   "value": "yes",
+   "quote": "Two identical charges of 640.00 at the same minute for order TM-7731",
+   "source": "customer_narrative"
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2028": {
+  "same_order_duplicate": {
+   "value": "unsure",
+   "quote": "One might be the deposit hold, I am not sure",
+   "source": "customer_narrative"
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2029": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2030": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2031": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2032": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2033": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ },
+ "H-2034": {
+  "same_order_duplicate": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  },
+  "signed_delivery_proof": {
+   "value": "no",
+   "quote": null,
+   "source": null
+  }
+ }
+}

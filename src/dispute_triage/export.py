@@ -39,6 +39,7 @@ _RESULT_TAIL = [
     "uncached_input_tokens", "cache_read_tokens", "cache_write_tokens",
     "needs_review", "review_reason",
     "tools_mode", "tool_calls", "tools_used", "tool_turns", "evidence", "tool_cap_hit",
+    "extracted_facts", "quote_problems", "rule_decision", "rule_id", "checker_agrees", "checker_retry", "route",
 ]
 _REVIEW_HEAD = ["run_id", "run_timestamp"]
 _REVIEW_TAIL = ["decision", "confidence", "policy_clause", "reason", "missing_info", "review_reason"]
@@ -74,8 +75,14 @@ def review_reason(row: Mapping[str, Any], threshold: float) -> str:
         conf = row.get("confidence", "")
         if conf == "" or conf is None:
             reasons.append("no_confidence")
-        elif float(conf) < threshold:
-            reasons.append("low_confidence")
+        else:
+            try:
+                if float(conf) < threshold:
+                    reasons.append("low_confidence")
+            except (TypeError, ValueError):
+                reasons.append("no_confidence")
+    if str(row.get("route", "")).strip() == "human_review":
+        reasons.append("checker_human_review")
     return ";".join(reasons)
 
 
@@ -95,6 +102,9 @@ def export_row(row: Mapping[str, Any], run_id: str, run_ts: str, reason: str, fi
         "needs_review": "1" if reason else "0",
         "review_reason": reason,
     })
+    for name in ("checker_agrees", "checker_retry"):
+        if str(row.get(name, "")).strip():
+            out[name] = _flag(row[name])
     return out
 
 

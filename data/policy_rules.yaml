@@ -1,0 +1,83 @@
+# Policy rules for the fictional Northwind Bank card dispute policy.
+# Source: data/policy.md. This file is read by src/dispute_triage/policy_engine.py.
+#
+# How to read it:
+#   rules: one entry per rule, with id, description, outcome and conditions.
+#   order: the order in which rules are applied. The first rule whose conditions
+#          are all true decides the case.
+#
+# A condition is {fact: <name>, op: <operator>, value: <value>}. A fact is a column in
+# disputes.csv or one of the two judgment facts that the model extracts from the texts
+# (see src/dispute_triage/facts.py):
+#   same_order_duplicate   yes, no or unsure, from the customer's story
+#   signed_delivery_proof  yes or no, from the merchant evidence only
+# All conditions of a rule are ANDed. A rule with no conditions always matches,
+# so it works as the default (P7).
+# Operators: eq, ne, lt, lte, gt, gte, in, not_in.
+#   eq and ne ignore upper and lower case, so "False" and "false" are the same.
+#   lt, lte, gt, gte compare numbers.
+#   in and not_in check if the fact is one of a list of values.
+#
+# To change the policy, edit this file (see "Policy rules config" in README.md).
+
+rules:
+  - id: P1
+    description: "Dispute window: a dispute must be filed within 120 days of the transaction. Later disputes go to human_review."
+    outcome: human_review
+    conditions:
+      - {fact: days_since_transaction, op: gt, value: 120}
+
+  - id: P2
+    description: "Small amounts: if the amount is under 100 USD and the customer has 0 prior disputes in the last 90 days, issue auto_credit."
+    outcome: auto_credit
+    conditions:
+      - {fact: amount_usd, op: lt, value: 100}
+      - {fact: prior_disputes_90d, op: eq, value: 0}
+
+  - id: P3
+    description: "Fraud signals: if the customer says the purchase is unauthorized and the purchase was not 3-D Secure authenticated, send to escalate_fraud."
+    outcome: escalate_fraud
+    conditions:
+      - {fact: customer_reason, op: eq, value: fraud_unauthorized}
+      - {fact: three_ds_authenticated, op: eq, value: "false"}
+
+  - id: P4
+    description: "Delivery proof: if the merchant provides signed delivery proof and the customer says the item was not received, send to human_review. A confirmed delivery alone is not signed delivery proof. signed_delivery_proof is a judgment fact read from the merchant evidence only, with a checked quote."
+    outcome: human_review
+    conditions:
+      - {fact: signed_delivery_proof, op: eq, value: "yes"}
+      - {fact: customer_reason, op: eq, value: item_not_received}
+
+  - id: P5
+    description: "Merchant refund: if the merchant already issued a refund, use deny_with_reason and explain that the refund was issued."
+    outcome: deny_with_reason
+    conditions:
+      - {fact: merchant_evidence, op: eq, value: refund already issued by merchant}
+
+  - id: P6
+    description: "Duplicate charge: a clear duplicate charge on the same order is an auto_credit for the duplicate amount, any amount under 1000 USD. same_order_duplicate is a judgment fact read from the customer's story: only a clear yes counts, so the story can block this refund but never create one."
+    outcome: auto_credit
+    conditions:
+      - {fact: customer_reason, op: eq, value: duplicate_charge}
+      - {fact: same_order_duplicate, op: eq, value: "yes"}
+      - {fact: amount_usd, op: lt, value: 1000}
+
+  - id: P7
+    description: "Missing information: if you cannot decide without more facts, use request_info and list what is missing. This is the default when no other rule matches."
+    outcome: request_info
+    conditions: []
+
+  - id: P8
+    description: "Large amounts: any amount of 1000 USD or more always goes to human_review, unless P3 applies."
+    outcome: human_review
+    conditions:
+      - {fact: amount_usd, op: gte, value: 1000}
+
+  - id: P9
+    description: "Repeat disputers: 3 or more prior disputes in the last 90 days always goes to human_review."
+    outcome: human_review
+    conditions:
+      - {fact: prior_disputes_90d, op: gte, value: 3}
+
+# "Rule order" section of data/policy.md. First match wins.
+order: [P3, P9, P8, P1, P5, P4, P6, P2, P7]

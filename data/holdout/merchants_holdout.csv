@@ -1,0 +1,6 @@
+merchant_id,merchant,category,chargeback_rate_pct,risk_level,refund_policy
+M-101,Brightwave Electronics,electronics,0.6,medium,Refund within 30 days if unopened.
+M-102,Harbor Pantry,grocery,0.2,low,Refund or replacement for missing items.
+M-103,TrailMate Travel,travel,1.1,medium,Refund per the fare and booking rules.
+M-104,StreamLeaf,subscription,1.9,high,No refund for the current billing period.
+M-105,Fixwell Home Services,services,0.8,medium,Refund if the visit did not happen.

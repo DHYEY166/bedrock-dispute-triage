@@ -16,12 +16,19 @@ def _truthy(v: Any) -> bool:
 
 
 def _num(v: Any) -> Optional[float]:
-    if v is None or str(v).strip() == "":
+    if v is None or isinstance(v, bool) or str(v).strip() == "":
         return None
     try:
-        return float(v)
-    except ValueError:
+        out = float(v)
+    except (TypeError, ValueError):
         return None
+    return out if math.isfinite(out) else None
+
+
+def _label(row: Dict[str, Any]) -> str:
+    """The label of a row as text. A missing or None label is empty."""
+    v = row.get("label")
+    return "" if v is None else str(v).strip()
 
 
 def load_results(path: str) -> List[Dict[str, str]]:
@@ -45,7 +52,8 @@ def predicted(row: Dict[str, Any]) -> str:
     """The decision to score. A row with invalid output counts as wrong, not as its fallback."""
     if "valid_json" in row and not _truthy(row["valid_json"]):
         return INVALID
-    return str(row["decision"])
+    v = row.get("decision")
+    return "" if v is None else str(v)
 
 
 def percentile(values: Sequence[float], pct: float) -> Optional[float]:
@@ -60,7 +68,8 @@ def percentile(values: Sequence[float], pct: float) -> Optional[float]:
 def compute_metrics(rows: Sequence[Dict[str, Any]], review_threshold: float = 0.7) -> Dict[str, Any]:
     """Metrics for a list of result rows. Works on typed rows or rows read back from CSV."""
     n_rows = len(rows)
-    labeled = [r for r in rows if str(r.get("label", "")).strip()]
+    rows = [dict(r, label=_label(r)) for r in rows]
+    labeled = [r for r in rows if r["label"]]
     correct = sum(predicted(r) == r["label"] for r in labeled)
 
     ordered_labels = [d for d in DECISIONS if d in {r["label"] for r in labeled} | {predicted(r) for r in labeled}]
@@ -115,7 +124,7 @@ def compute_metrics(rows: Sequence[Dict[str, Any]], review_threshold: float = 0.
         "labels": labels,
         "confusion": {f"{a}|{b}": n for (a, b), n in confusion.items()},
         "per_class": per_class,
-        "decision_mix": dict(Counter(str(r["decision"]) for r in rows)),
+        "decision_mix": dict(Counter(str(r.get("decision", "")) for r in rows)),
         "mismatches": mismatches,
         "backends": sorted({str(r.get("backend", "")) for r in rows if r.get("backend")}),
         "model_ids": sorted({str(r.get("model_id", "")) for r in rows if r.get("model_id")}),
@@ -124,7 +133,73 @@ def compute_metrics(rows: Sequence[Dict[str, Any]], review_threshold: float = 0.
         "cache_read_tokens": sum(int(_num(r.get("cache_read_tokens")) or 0) for r in rows),
         "cache_write_tokens": sum(int(_num(r.get("cache_write_tokens")) or 0) for r in rows),
         "has_cache_columns": any("cache_read_tokens" in r for r in rows),
+        "checker": checker_stats(rows),
     }
+
+
+def checker_stats(rows: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """How the policy checker did. None when no row was checked (old results or --no-checker).
+
+    A caught error is a wrong model decision that the checker sent to a person. A false alarm is a right
+    model decision sent to a person. A missed error is a wrong decision the checker accepted.
+    """
+    checked = [r for r in rows if str(r.get("checker_agrees", "")).strip()]
+    if not checked:
+        return None
+    agrees = [r for r in checked if _truthy(r["checker_agrees"])]
+    retried = [r for r in checked if _truthy(r.get("checker_retry"))]
+    labeled = [r for r in checked if _label(r)]
+    to_person = [r for r in labeled if str(r.get("route", "")).strip() == "human_review"]
+    accepted = [r for r in labeled if str(r.get("route", "")).strip() == "accept"]
+    return {
+        "rows": len(checked),
+        "agreed": len(agrees),
+        "agree_rate": len(agrees) / len(checked),
+        "first_pass_disagreements": len(retried),
+        "retries_resolved": sum(1 for r in retried if _truthy(r["checker_agrees"])),
+        "still_disagree": sum(1 for r in retried if not _truthy(r["checker_agrees"])),
+        "errors": sum(1 for r in checked if not _truthy(r["checker_agrees"]) and not _truthy(r.get("checker_retry"))),
+        "quote_problems": sum(1 for r in checked if str(r.get("quote_problems", "") or "").strip()),
+        "routes": dict(Counter(str(r.get("route", "")) for r in checked)),
+        "caught_errors": sum(1 for r in to_person if predicted(r) != r["label"]),
+        "false_alarms": sum(1 for r in to_person if predicted(r) == r["label"]),
+        "missed_errors": sum(1 for r in accepted if predicted(r) != r["label"]),
+        "labeled": len(labeled),
+    }
+
+
+def checker_section(m: Dict[str, Any]) -> List[str]:
+    c = m.get("checker")
+    if not c:
+        return []
+    lines = [
+        "## Checker",
+        "",
+        "After the model decided, it extracted two judgment facts from the texts (quotes checked by code) and "
+        "the policy rules in data/policy_rules.yaml decided the case too. On a disagreement the model got one "
+        "retry that showed the rule result. If it still disagreed, the case went to a person with the model's "
+        "own decision kept.",
+        "",
+        "| Metric | Value |",
+        "| --- | --- |",
+        f"| Rows checked | {c['rows']} |",
+        f"| Final agreement with the rules | {c['agreed']}/{c['rows']} = {_pct(c['agree_rate'])} |",
+        f"| Disagreements on the first pass (one retry each) | {c['first_pass_disagreements']} |",
+        f"| Retries that resolved the disagreement | {c['retries_resolved']} |",
+        f"| Still disagreeing after the retry (sent to a person) | {c['still_disagree']} |",
+        f"| Rows the checker could not run on (sent to a person) | {c['errors']} |",
+        f"| Rows with a quote problem | {c['quote_problems']} |",
+        "| Routes | " + ", ".join(f"{k} {v}" for k, v in sorted(c["routes"].items())) + " |",
+    ]
+    if c["labeled"]:
+        lines += [
+            f"| Wrong model decisions caught (sent to a person) | {c['caught_errors']} |",
+            f"| Right model decisions sent to a person (false alarms) | {c['false_alarms']} |",
+            f"| Wrong model decisions accepted (missed) | {c['missed_errors']} |",
+        ]
+    lines += ["", "The checker only knows the written rules. On labels made by the same rules it agrees "
+              "by design, so the hand-labeled holdout set is the fairer test.", ""]
+    return lines
 
 
 def _pct(v: Optional[float]) -> str:
@@ -263,6 +338,7 @@ def render_report(m: Dict[str, Any], run_id: str = "") -> str:
     lines.append("")
 
     lines += tool_usage_section(m)
+    lines += checker_section(m)
     lines += confident_errors_section(m)
 
     if m["n_labeled"]:
