@@ -54,11 +54,10 @@ def _data_facts(case: Dict[str, Any], rules: RuleSet) -> Dict[str, Any]:
 
 def build_retry_prompt(model_decision: str, rule: RuleDecision, extracted: ExtractedFacts,
                        data_facts: Dict[str, Any]) -> str:
-    """The message for the one checker retry: the rule result and the facts it came from."""
+    """The message for the one checker retry: the mismatch and the facts, but not the rules' decision."""
     lines = [
         "POLICY CHECK: your decision does not match the policy rules.",
         f"Your decision: {model_decision}",
-        f"Rules decision: {rule.decision} (rule {rule.rule_id})",
         "",
         "Judgment facts read from the texts (quotes checked against the case):",
     ]
