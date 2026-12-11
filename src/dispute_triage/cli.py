@@ -103,6 +103,13 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--no-png", action="store_true", help="skip the PNG charts")
     d.add_argument("--open", action="store_true", help="open the Quick pack folder and the Amazon Quick sign-in page")
 
+    ap_ = sub.add_parser("app", help="open the interactive app (needs the ui extra: pip install -e \".[ui]\")")
+    ap_.add_argument("--export-dir", default="out",
+                     help="folder with runs, searched below too (default: %(default)s)")
+    ap_.add_argument("--data-dir", help="folder with the cases and policy files (default: the repo data folder)")
+    ap_.add_argument("--port", type=int, default=8501, help="port for the app (default: %(default)s)")
+    ap_.add_argument("--no-browser", action="store_true", help="do not open a browser window")
+
     mc = sub.add_parser("mcp", help="run the local MCP server (stdio) for the Amazon Quick desktop app")
     mc.add_argument("--export-dir", help="export folder with the runs (default out/export)")
     mc.add_argument("--cases", help="cases CSV used by the run_triage tool (default data/disputes.csv)")
@@ -378,6 +385,43 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
     return 0
 
 
+def streamlit_installed() -> bool:
+    import importlib.util
+
+    return importlib.util.find_spec("streamlit") is not None
+
+
+def launch_app(cmd: List[str], env: Dict[str, str]) -> int:
+    import subprocess
+
+    try:
+        return subprocess.call(cmd, env=env)
+    except KeyboardInterrupt:
+        return 0
+
+
+def cmd_app(args: argparse.Namespace) -> int:
+    """Start the interactive app with Streamlit, using the same colors as the dashboard."""
+    if not streamlit_installed():
+        print('error: the app needs Streamlit. Install it with: pip install -e ".[ui]"', file=sys.stderr)
+        return 2
+    from dispute_triage import theme
+
+    script = Path(__file__).resolve().parent / "webapp" / "entry.py"
+    cmd = [sys.executable, "-m", "streamlit", "run", str(script),
+           "--server.port", str(args.port), "--server.headless", "true" if args.no_browser else "false",
+           "--browser.gatherUsageStats", "false",
+           "--theme.primaryColor", theme.ACCENT, "--theme.backgroundColor", theme.BG,
+           "--theme.secondaryBackgroundColor", theme.SURFACE, "--theme.textColor", theme.INK,
+           "--theme.font", "sans serif"]
+    env = dict(os.environ)
+    env["DISPUTE_TRIAGE_EXPORT_DIR"] = str(Path(args.export_dir).resolve())
+    if args.data_dir:
+        env["DISPUTE_TRIAGE_DATA_DIR"] = str(Path(args.data_dir).resolve())
+    print(f"starting the app on http://localhost:{args.port}. Press Ctrl+C to stop.")
+    return launch_app(cmd, env)
+
+
 def silence_chart_logs() -> None:
     """Hide the INFO chatter from the PNG export (kaleido, choreographer, logistro)."""
     import warnings
@@ -392,6 +436,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     silence_chart_logs()
     args = build_parser().parse_args(argv)
 
+    if args.command == "app":
+        return cmd_app(args)
     if args.command == "mcp":
         from dispute_triage.mcp_server import serve
 

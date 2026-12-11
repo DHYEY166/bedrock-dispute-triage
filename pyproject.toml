@@ -22,6 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+ui = ["streamlit>=1.50"]
 
 [project.scripts]
 dispute-triage = "dispute_triage.cli:main"
