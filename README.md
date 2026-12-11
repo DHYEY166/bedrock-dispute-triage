@@ -109,7 +109,7 @@ Defaults: Region `us-east-1`, model ID `us.amazon.ergo-1.0`, max tokens 8192.
 
 ### The four live runs
 
-Live Ergo runs happen on the owner's Mac with the `cb-builder` AWS profile. Sign in once, then run from the repo folder with the venv active. Each run writes to its own folder, so the results, tool traces and raw replies do not mix. If `dispute-triage` is not on your PATH, use `python -m dispute_triage` instead.
+The live runs in this repo were made with an AWS profile named `cb-builder`. Use your own profile name. Sign in once, then run from the repo folder with the venv active. Each run writes to its own folder, so the results, tool traces and raw replies do not mix. If `dispute-triage` is not on your PATH, use `python -m dispute_triage` instead.
 
 ```bash
 aws login --profile cb-builder
@@ -216,7 +216,7 @@ After Ergo decides a case, a deterministic checker compares that decision with t
 
 The reply must be strict JSON with a value, a quote and the source field for each fact. An invalid reply gets one repair retry. Then plain code checks that each quote really appears in the named text, ignoring case and extra whitespace. A missing quote for a yes, a made-up quote, or a quote from a field it may not come from downgrades the answer to the careful value (duplicate to unsure, signed proof to no) and is recorded in `quote_problems`. There are no keyword lists or regexes for these facts in the real path. Wording such as "POD with signature" or "recipient signed" works because Ergo reads it and has to quote it.
 
-**2. The story can only make a decision more careful.** This is the owner's decision rule. The structured data decides. The customer's own words can block a refund but never earn one, and never cancel a fraud escalation:
+**2. The story can only make a decision more careful.** This is the decision rule of this project. The structured data decides. The customer's own words can block a refund but never earn one, and never cancel a fraud escalation:
 
 - P6 (duplicate charge refund) needs the reason code `duplicate_charge` **and** `same_order_duplicate = yes`. A story that shows two separate orders, or a customer who is not sure, blocks the refund and the case falls to the later rules (usually P7, request_info).
 - A story that describes a duplicate does nothing when the reason code is something else.
@@ -228,7 +228,7 @@ The reply must be strict JSON with a value, a quote and the source field for eac
 
 **The retry does not reveal the answer.** The retry tells Ergo that its decision does not match the policy rules. It shows Ergo's own decision, the judgment facts with their quotes, and the structured facts. It does not say what the rules decided or which rule decided. Ergo has to read the policy again and decide for itself.
 
-Why: a retry that names the rules' decision lets the model copy it instead of checking the policy. A model comparison with the checker run both ways, on 74 synthetic cases (40 original and 34 holdout), showed this. With the answer in the retry, weaker models scored much higher than without it: Mistral Large 3 went from 90.5% to 100%, Nova 2 Lite from 77.0% to 96.0%, DeepSeek V3.2 from 74.3% to 91.9%, and Qwen3 32B from 83.8% to 96.0%. The stronger models were unchanged. So the score with the answer in the retry measured copying, not judgment. The rules' decision is still saved and shown to people, in the `rule_decision` and `rule_id` columns and in the app.
+Why: a retry that names the rules' decision lets the model copy it instead of checking the policy. A model comparison with the checker run both ways, on 74 synthetic cases (40 original and 34 holdout), showed this. With the answer in the retry, weaker models scored much higher than without it: Mistral Large 3 went from 90.5% to 100%, Nova 2 Lite from 77.0% to 96.0%, DeepSeek V3.2 from 74.3% to 91.9%, and Qwen3 32B from 83.8% to 96.0%. The stronger models changed by one case or less. gpt-oss-120b, gpt-oss-20b and Ergo scored 98.7%, 97.3% and 98.7% with the answer hidden, and 97.3%, 96.0% and 98.7% with it shown. So the score with the answer in the retry measured copying, not judgment. The rules' decision is still saved and shown to people, in the `rule_decision` and `rule_id` columns and in the app.
 
 **4. Never crash.** A broken row (a missing or non-numeric field, a short row), a failed extraction, an invalid reply after the repair, or an unexpected error affects only that case. It gets route `human_review` with the reason in `error`, and the run goes on. Only setup errors such as access denied stop a run.
 

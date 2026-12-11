@@ -9,3 +9,11 @@ dist/
 out/
 .env
 .DS_Store
+.env.*
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+*.log
+.aws/
+.streamlit/secrets.toml

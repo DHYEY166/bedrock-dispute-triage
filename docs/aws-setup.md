@@ -2,11 +2,10 @@
 
 Do these steps once, in order, before a live run. Each step was checked against the AWS docs. Links are at the end.
 
-Replace three placeholders everywhere they appear:
+Replace two placeholders everywhere they appear:
 
 - `ACCOUNT_ID` is your 12 digit AWS account ID.
 - `BUCKET` is the S3 bucket for the Amazon Quick export (step 8).
-- `dhyeydesai` is the IAM user name in the examples. Use your own if it differs.
 
 ## 1. Sign in and find your account ID
 
@@ -128,14 +127,6 @@ pip install -e ".[dev]"
 python -m pytest -q
 dispute-triage run --mock
 ```
-
-The repo is private until you make it public. While it is private, Git needs you to be signed in to GitHub as the owner. If the clone fails with `Authentication failed`, install the GitHub CLI and sign in once:
-
-```bash
-gh auth login
-```
-
-Choose **GitHub.com**, **HTTPS**, **Yes** to authenticate Git, then **Login with a web browser**, and sign in as the owner. Then clone again. Skip this when the repo is public.
 
 ## 7. Cheap smoke test
 
