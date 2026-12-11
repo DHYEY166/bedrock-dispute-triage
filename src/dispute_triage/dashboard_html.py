@@ -111,6 +111,19 @@ h3{font-size:14px;margin:0;color:var(--ink);font-weight:600}
 .toolbar .tabs button{border:0;border-right:1px solid var(--line);border-radius:0;height:32px;padding:0 14px;background:var(--card);color:var(--muted);font:inherit;font-weight:500;cursor:pointer}
 .toolbar .tabs button:last-child{border-right:0}
 .toolbar .tabs button.on{background:var(--accent);color:#fff}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 10px}
+.chips-l{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;font-weight:600;margin-right:4px}
+.chip{border:1px solid var(--line-strong);background:var(--card);border-radius:999px;padding:3px 11px;font-family:var(--mono);font-size:12px;cursor:pointer;color:var(--text)}
+.chip:hover{background:var(--surface)}
+.chip:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.chip .n{margin-left:7px;color:var(--muted);font-family:var(--font)}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.chip.on .n{color:#fff}
+.active{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}
+.active:empty{display:none}
+.afc{display:inline-flex;align-items:center;gap:2px;background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:1px 3px 1px 10px;font-size:12px;font-weight:600}
+.afc button{border:0;background:transparent;color:inherit;cursor:pointer;font-size:15px;line-height:1;padding:0 6px}
+#chart-confusion_matrix .nsewdrag{cursor:pointer}
 .count{color:var(--muted);font-size:13px;margin:0 0 8px 2px}
 .tablebox{overflow:auto;max-height:640px;border:1px solid var(--line);border-radius:10px;background:var(--card);box-shadow:0 1px 2px rgba(15,23,42,.04)}
 table{border-collapse:collapse;width:100%;font-size:13px}
@@ -187,11 +200,41 @@ JS = r"""
     match: document.getElementById('f-match'), count: document.getElementById('case-count'),
     none: document.getElementById('no-match')
   };
-  var preset = 'all';
+  var preset = 'all', labelF = '';
+  var activeBox = document.getElementById('active-filters');
+  function activeList(){
+    var out = [];
+    if (els.decision.value) out.push(['decision', 'Decision', els.decision.value]);
+    if (labelF) out.push(['label', 'Label', labelF]);
+    if (els.rule.value) out.push(['rule', 'Rule', els.rule.value]);
+    if (els.route.value) out.push(['route', 'Route', els.route.value]);
+    if (els.match.value) out.push(['match', 'Match', els.match.value]);
+    if (els.q.value) out.push(['q', 'Search', els.q.value]);
+    return out;
+  }
+  function drawActive(){
+    if (!activeBox) return;
+    while (activeBox.firstChild) activeBox.removeChild(activeBox.firstChild);
+    activeList().forEach(function(item){
+      var chip = document.createElement('span'); chip.className = 'afc';
+      chip.appendChild(document.createTextNode(item[1] + ': ' + item[2]));
+      var x = document.createElement('button'); x.type = 'button'; x.textContent = '\u00d7';
+      x.setAttribute('aria-label', 'Remove filter ' + item[1]);
+      x.addEventListener('click', function(){ clearOne(item[0]); });
+      chip.appendChild(x); activeBox.appendChild(chip);
+    });
+  }
+  function clearOne(k){
+    if (k === 'label') labelF = '';
+    else if (k === 'q') els.q.value = '';
+    else els[k].value = '';
+    apply();
+  }
   function apply(){
     var q = (els.q.value || '').toLowerCase(), shown = 0;
     bodies().forEach(function(b){
       var ok = (!q || b.textContent.toLowerCase().indexOf(q) !== -1)
+        && (!labelF || b.getAttribute('data-label') === labelF)
         && (!els.decision.value || b.getAttribute('data-decision') === els.decision.value)
         && (!els.route.value || b.getAttribute('data-route') === els.route.value)
         && (!els.rule.value || b.getAttribute('data-rule') === els.rule.value)
@@ -202,6 +245,10 @@ JS = r"""
       if (ok) shown++;
     });
     els.count.textContent = shown + ' of ' + bodies().length + ' cases shown';
+    Array.prototype.forEach.call(document.querySelectorAll('button.chip'), function(c){
+      c.classList.toggle('on', c.getAttribute('data-rule') === els.rule.value);
+    });
+    drawActive();
     if (els.none) els.none.style.display = (shown === 0 && bodies().length > 0) ? '' : 'none';
   }
   function setPreset(p){
@@ -220,6 +267,7 @@ JS = r"""
   var reset = document.getElementById('f-reset');
   if (reset) reset.addEventListener('click', function(){
     els.q.value = ''; els.decision.value = ''; els.route.value = ''; els.rule.value = ''; els.match.value = '';
+    labelF = '';
     setPreset('all');
   });
   function toggle(b){
@@ -263,6 +311,29 @@ JS = r"""
       document.getElementById('cases').scrollIntoView();
     });
   });
+  Array.prototype.forEach.call(document.querySelectorAll('button.chip'), function(c){
+    c.addEventListener('click', function(){
+      var rule = c.getAttribute('data-rule');
+      els.rule.value = els.rule.value === rule ? '' : rule;
+      apply();
+    });
+  });
+  function onMatrixClick(ev){
+    var p = ev && ev.points && ev.points[0];
+    if (!p) return;
+    els.decision.value = String(p.x);
+    labelF = String(p.y);
+    setPreset('all');
+    var box = document.getElementById('cases');
+    if (box && box.scrollIntoView) box.scrollIntoView();
+  }
+  function hookMatrix(){
+    var gd = document.getElementById('chart-confusion_matrix');
+    if (gd && typeof gd.on === 'function' && !gd._matrixHooked){ gd._matrixHooked = true; gd.on('plotly_click', onMatrixClick); }
+  }
+  hookMatrix();
+  window.addEventListener('load', hookMatrix);
+  setTimeout(hookMatrix, 800);
   apply();
 })();
 """
@@ -570,8 +641,15 @@ def cases_section(run: Run) -> str:
     decisions = all_decisions([run])
     routes = sorted({row_route(r) for r in rows} - {""})
     rules = sorted({row_rule(r) for r in rows} - {""}, key=lambda x: (len(x), x))
+    chips = ""
+    breakdown = rule_breakdown(run)
+    if breakdown:
+        chips = ('<div class="chips" id="rule-chips"><span class="chips-l">Rules</span>' + "".join(
+            f'<button type="button" class="chip" data-rule="{_esc(b["rule"])}" title="Show the cases decided by {_esc(b["rule"])}">'
+            f'{_esc(b["rule"])}<span class="n">{b["cases"]}</span></button>' for b in breakdown) + "</div>")
     toolbar = (
-        '<div class="toolbar">'
+        chips
+        + '<div class="toolbar">'
         f'<div class="tabs"><button type="button" class="on" data-preset="all">All ({len(rows)})</button>'
         f'<button type="button" data-preset="review">Review queue ({len(review_queue(run))})</button>'
         f'<button type="button" data-preset="miss">Mismatches ({len(mismatches(run))})</button></div>'
@@ -583,6 +661,7 @@ def cases_section(run: Run) -> str:
         '<option value="match">Match</option><option value="miss">Miss</option>'
         '<option value="none">No label</option></select>'
         '<button type="button" id="f-reset">Reset</button></div>'
+        '<div class="active" id="active-filters" aria-live="polite"></div>'
         '<div class="count" id="case-count"></div>'
     )
     cols = [("", None, ""), ("Case", "id", ""), ("Amount", "amount", "num"), ("Label", "label", ""),
