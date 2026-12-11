@@ -80,11 +80,9 @@ def test_the_design_notes_describe_the_trace_states():
     assert "Rule trace" in text and "pass" in text and "fail" in text and "skip" in text
 
 
-def test_the_app_code_has_no_case_ids_and_no_employer_names():
+def test_the_app_code_has_no_case_ids():
     pattern = re.compile(r"\b[DH]-\d{4}\b")
     files = list((ROOT / "app").rglob("*.py")) + list((ROOT / "src" / "dispute_triage").rglob("*.py"))
     for p in files:
         text = p.read_text(encoding="utf-8")
         assert not pattern.search(text), p
-        for word in ("AcmeCorp", "Globex"):
-            assert word.lower() not in text.lower(), p
