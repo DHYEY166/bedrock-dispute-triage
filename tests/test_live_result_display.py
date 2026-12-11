@@ -33,6 +33,6 @@ def test_the_model_id_in_the_cost_card_stays_on_one_line():
     html = render.live_html(res, case)
     shown = res.model_id.replace("-", "&#8209;")
     assert f'class="model-id">{shown}</span>' in html, html[-400:]
-    rule = re.search(r"\.model-id\{([^}]*)\}", style.CSS)
+    rule = re.search(r"\.model-id\{([^}]*)\}", style.css())
     assert rule, "no .model-id style"
     assert "white-space:nowrap" in rule.group(1).replace(" ", "")
