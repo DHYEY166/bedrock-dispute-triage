@@ -66,6 +66,36 @@ class CheckResult:
     route: str  # "accept" when the model agrees with the rules, else "human_review"
 
 
+@dataclass
+class ConditionResult:
+    """One condition of a rule, with the value it was checked against and whether it holds."""
+    fact: str
+    op: str
+    value: Any
+    actual: Any
+    holds: bool
+
+
+@dataclass
+class RuleStep:
+    """One rule in the trace. state is "fail" (checked, not matched), "pass" (the rule that decided) or
+    "skip" (after the deciding rule, so never needed). would_match says if a skipped rule would also match."""
+    rule_id: str
+    description: str
+    outcome: str
+    state: str
+    deciding: bool
+    would_match: bool
+    conditions: List[ConditionResult] = field(default_factory=list)
+
+
+@dataclass
+class RuleTrace:
+    decision: str
+    rule_id: str
+    steps: List[RuleStep] = field(default_factory=list)
+
+
 NUMBER_OPS = {"lt", "lte", "gt", "gte"}
 TEXT_OPS = {"eq", "ne"}
 LIST_OPS = {"in", "not_in"}
@@ -219,6 +249,26 @@ def decide(facts: Dict[str, Any], rules: RuleSet) -> RuleDecision:
         raise PolicyConfigError("no rule matches these facts and there is no default rule without conditions")
     winner = rules.rules[matched[0]]
     return RuleDecision(decision=winner.outcome, rule_id=winner.id, matched=matched)
+
+
+def explain(facts: Dict[str, Any], rules: RuleSet) -> RuleTrace:
+    """Show how decide() reaches its answer: every rule in config order with each condition checked.
+
+    The deciding rule comes from decide() and the condition checks use the same code, so the trace can
+    never disagree with the pipeline. Raises PolicyConfigError in the same cases as decide().
+    """
+    decision = decide(facts, rules)
+    cut = rules.order.index(decision.rule_id)
+    steps: List[RuleStep] = []
+    for i, rid in enumerate(rules.order):
+        rule = rules.rules[rid]
+        conditions = [ConditionResult(fact=str(c["fact"]), op=c["op"], value=c["value"],
+                                      actual=facts[str(c["fact"])], holds=_condition_holds(c, facts, rid))
+                      for c in rule.conditions or []]
+        state = "fail" if i < cut else ("pass" if i == cut else "skip")
+        steps.append(RuleStep(rule_id=rid, description=rule.description, outcome=rule.outcome, state=state,
+                              deciding=i == cut, would_match=rid in decision.matched, conditions=conditions))
+    return RuleTrace(decision=decision.decision, rule_id=decision.rule_id, steps=steps)
 
 
 def check(model_decision: str, facts: Dict[str, Any], rules: RuleSet) -> CheckResult:
