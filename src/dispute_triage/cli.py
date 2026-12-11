@@ -99,6 +99,7 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--out-base", default=None, help="where dashboard/ and quick_pack/ go (default: the parent of --export-dir)")
     d.add_argument("--policy", default="data/policy.md", help="policy text for the Quick pack (default: %(default)s)")
     d.add_argument("--run-id", help="which run to show (default: the latest)")
+    d.add_argument("--region", help="Bedrock Region to show for runs that did not record one, for example us-east-1")
     d.add_argument("--no-png", action="store_true", help="skip the PNG charts")
     d.add_argument("--open", action="store_true", help="open the Quick pack folder and the Amazon Quick sign-in page")
 
@@ -245,6 +246,7 @@ def cmd_triage(args: argparse.Namespace) -> Tuple[int, List[dict], str]:
         bucket=args.s3_bucket or "YOUR_BUCKET", prefix=args.s3_prefix,
         threshold=args.review_threshold,
         include_manifests=bool(args.s3_bucket),
+        region=None if args.mock else settings.region,
     )
     paths = write_local(files, args.export_dir)
     queue_n = sum(1 for k in files if k.startswith("review_queue/") and k.endswith(".csv"))
@@ -310,21 +312,24 @@ def cmd_eval(results: str, report: str, limit: Optional[int], only: Optional[str
 QUICK_URL = "https://aws.com/quick"
 
 
-def make_outputs(base: str, export_dir: str, policy: str, run_id: Optional[str], png: bool = True) -> Dict[str, object]:
+def make_outputs(base: str, export_dir: str, policy: str, run_id: Optional[str], png: bool = True,
+                 region: Optional[str] = None) -> Dict[str, object]:
     """Build the HTML dashboard, PNG charts and the Quick pack for one run."""
     from dispute_triage.dashboard import generate_dashboard, kaleido_session, load_runs, pick_run
     from dispute_triage.quickpack import build_quick_pack, pack_s3_files
 
     with kaleido_session():
-        return _make_outputs(base, export_dir, policy, run_id, png)
+        return _make_outputs(base, export_dir, policy, run_id, png, region)
 
 
-def _make_outputs(base: str, export_dir: str, policy: str, run_id: Optional[str], png: bool) -> Dict[str, object]:
+def _make_outputs(base: str, export_dir: str, policy: str, run_id: Optional[str], png: bool,
+                  region: Optional[str] = None) -> Dict[str, object]:
     from dispute_triage.dashboard import generate_dashboard, load_runs, pick_run
     from dispute_triage.quickpack import build_quick_pack, pack_s3_files
 
-    dash = generate_dashboard(export_dir, out_dir=os.path.join(base, "dashboard"), run_id=run_id, png=png)
-    runs = load_runs(export_dir)
+    dash = generate_dashboard(export_dir, out_dir=os.path.join(base, "dashboard"), run_id=run_id, png=png,
+                              region=region)
+    runs = load_runs(export_dir, region=region)
     run = pick_run(runs, dash["run_id"])
     pack = build_quick_pack(base, run, runs, policy)
     return {"dashboard": dash, "pack": pack, "pack_files": pack_s3_files(pack, run.run_id)}
@@ -363,7 +368,7 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
         with open(args.policy, encoding="utf-8") as f:
             policy = f.read()
     try:
-        res = make_outputs(base, export_dir, policy, args.run_id, png=not args.no_png)
+        res = make_outputs(base, export_dir, policy, args.run_id, png=not args.no_png, region=args.region)
     except (FileNotFoundError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
