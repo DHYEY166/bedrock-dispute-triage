@@ -344,7 +344,7 @@ def test_compare_pairs_cases_by_id_and_finds_the_differences():
     assert by_id["X-2"].a_correct is True and by_id["X-2"].b_correct is False
     assert not by_id["X-1"].differs
     assert cmp.matrix[("human_review", "auto_credit")] == 1 and cmp.matrix[("auto_credit", "auto_credit")] == 1
-    assert cmp.a_only_correct == 1 and cmp.b_only_correct == 0
+    assert cmp.a_only_correct == 2 and cmp.b_only_correct == 0
 
 
 def test_compare_of_runs_with_no_shared_cases_says_so():

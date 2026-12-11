@@ -74,7 +74,8 @@ def test_a_verified_quote_is_reported_and_used_by_the_rules(rules):
 
 def test_a_quote_that_is_not_in_the_text_is_rejected_and_the_answer_is_made_careful(rules):
     backend = RoutedBackend(default_extraction=facts_json(dup=("yes", "never said this", "customer_narrative")))
-    res = run(backend, rules, customer_reason="duplicate_charge", customer_narrative="I was charged twice.")
+    res = run(backend, rules, customer_reason="duplicate_charge", customer_narrative="I was charged twice.",
+              amount_usd="500")
     dup = next(f for f in res.extracted if f.name == "same_order_duplicate")
     assert dup.status == "rejected" and dup.value == "unsure" and "never said this" in dup.problem
     assert res.quote_problems and res.rule_id == "P7"
